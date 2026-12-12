@@ -81,7 +81,7 @@ Do **not** commit real secrets. Set these variable names in `backend/.env` and `
 
 ### Frontend (`frontend/.env`)
 - `VITE_CLERK_PUBLISHABLE_KEY`
-- `VITE_API_BASE_URL` (optional; defaults to `http://localhost:5001` in dev, and relative `/api` + `/` in production builds for single-origin deployments)
+- `VITE_API_BASE_URL` (optional; when empty, uses same-origin `/api` and Socket.IO default with Vite dev proxy in development or Express static hosting in production)
 
 ---
 
@@ -122,4 +122,21 @@ npm --prefix frontend run lint
 
 # Frontend production bundle
 npm --prefix frontend run build
+```
+
+---
+
+## Deploy with Docker
+
+Pulse builds as a single container serving the Express API, Socket.IO, and built Vite SPA (`frontend/dist` copied to `./public`).
+
+- **Build-time argument:** `VITE_CLERK_PUBLISHABLE_KEY` (`VITE_API_BASE_URL` is intentionally empty for same-origin serving).
+- **Runtime environment variables:** `MONGODB_URI`, `PORT`, `NODE_ENV`, `TRUST_PROXY`, `CORS_ORIGIN`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GEMINI_API_KEY`, `GEMINI_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_THINKING_LEVEL`.
+
+```bash
+# Build single-container image
+docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=<your_publishable_key> -t pulse .
+
+# Run locally with runtime env file
+docker run --env-file backend/.env -p 3001:3001 pulse
 ```

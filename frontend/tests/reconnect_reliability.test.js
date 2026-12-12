@@ -152,10 +152,17 @@ async function runTests() {
         return `clerk_jwt_${tokenCounter}`;
       });
 
+      let capturedUrlArg;
       let capturedOptions = null;
       const socket = createMockSocket();
-      const mockIo = (_url, opts) => {
-        capturedOptions = opts;
+      const mockIo = (urlOrOpts, maybeOpts) => {
+        if (typeof urlOrOpts === "string") {
+          capturedUrlArg = urlOrOpts;
+          capturedOptions = maybeOpts;
+        } else {
+          capturedUrlArg = undefined;
+          capturedOptions = urlOrOpts;
+        }
         return socket;
       };
 
@@ -165,10 +172,11 @@ async function runTests() {
       });
 
       assert(
-        typeof capturedOptions?.auth === "function" &&
+        capturedUrlArg === undefined &&
+          typeof capturedOptions?.auth === "function" &&
           capturedOptions?.autoConnect === false &&
           capturedOptions?.reconnection === true,
-        "1. Socket configured with callback auth, autoConnect: false, and reconnection: true"
+        "1. Socket uses same-origin io(opts) with callback auth, autoConnect: false, and reconnection: true"
       );
 
       const initialConnectCount = socket.connectCount;
@@ -244,8 +252,8 @@ async function runTests() {
       let capturedOptions = null;
       const socket = createMockSocket();
       await useAuthStore.getState().connectSocket({
-        ioClient: (_url, opts) => {
-          capturedOptions = opts;
+        ioClient: (urlOrOpts, maybeOpts) => {
+          capturedOptions = typeof urlOrOpts === "string" ? maybeOpts : urlOrOpts;
           return socket;
         },
       });
@@ -284,8 +292,8 @@ async function runTests() {
       let throwOpts = null;
       const throwSocket = createMockSocket();
       await useAuthStore.getState().connectSocket({
-        ioClient: (_url, opts) => {
-          throwOpts = opts;
+        ioClient: (urlOrOpts, maybeOpts) => {
+          throwOpts = typeof urlOrOpts === "string" ? maybeOpts : urlOrOpts;
           return throwSocket;
         },
       });

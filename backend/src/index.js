@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
 import mongoose from "mongoose";
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { clerkMiddleware } from "@clerk/express";
@@ -79,13 +80,30 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/media", mediaRoutes);
 app.use("/api/friends", friendRoutes);
 
-// Serve built frontend in production (single-origin deployment)
+// Serve built frontend in production (single-origin monolith)
 if (process.env.NODE_ENV === "production") {
-  const frontendDistPath = path.resolve(__dirname, "../../frontend/dist");
-  app.use(express.static(frontendDistPath));
-  app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
-    res.sendFile(path.join(frontendDistPath, "index.html"));
-  });
+  const containerPublicPath = path.resolve(__dirname, "../public");
+  const monorepoFrontendPath = path.resolve(__dirname, "../../frontend/dist");
+  const staticDir = fs.existsSync(path.join(containerPublicPath, "index.html"))
+    ? containerPublicPath
+    : fs.existsSync(path.join(monorepoFrontendPath, "index.html"))
+    ? monorepoFrontendPath
+    : null;
+
+  if (staticDir) {
+    app.use(express.static(staticDir));
+    app.get("/{*splat}", (req, res, next) => {
+      if (
+        req.path === "/api" ||
+        req.path.startsWith("/api/") ||
+        req.path === "/socket.io" ||
+        req.path.startsWith("/socket.io/")
+      ) {
+        return next();
+      }
+      return res.sendFile(path.join(staticDir, "index.html"));
+    });
+  }
 }
 
 let mediaCleanupTimer = null;
@@ -110,8 +128,8 @@ process.on("SIGTERM", () => handleShutdown("SIGTERM"));
 process.on("SIGINT", () => handleShutdown("SIGINT"));
 
 // Start server
-server.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Server is running on 0.0.0.0:${PORT}`);
   connectDB();
   mediaCleanupTimer = startMediaCleanupScheduler();
 });

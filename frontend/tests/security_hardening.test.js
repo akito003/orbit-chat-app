@@ -9,7 +9,6 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
-  DEFAULT_LOCAL_API_ORIGIN,
   MAX_MESSAGE_TEXT_LENGTH,
   resolveApiConfig,
   API_BASE_URL,
@@ -38,19 +37,18 @@ async function runTests() {
   console.log("   PULSE: FRONTEND SECURITY & DEPLOY CONFIG");
   console.log("=================================================");
 
-  // 1. Shared API / Socket URL resolution
+  // 1. Shared API / Socket URL resolution & Vite proxy
   {
     const devUnset = resolveApiConfig({ DEV: true, MODE: "development" });
     assert(
-      devUnset.apiBaseUrl === `${DEFAULT_LOCAL_API_ORIGIN}/api` &&
-        devUnset.socketUrl === DEFAULT_LOCAL_API_ORIGIN,
-      "1. Local dev fallback uses shared localhost:5001 constant when VITE_API_BASE_URL is unset"
+      devUnset.apiBaseUrl === "/api" && devUnset.socketUrl === undefined,
+      "1. Unset VITE_API_BASE_URL in dev uses same-origin '/api' and no hard-coded Socket.IO URL"
     );
 
     const prodUnset = resolveApiConfig({ DEV: false, MODE: "production" });
     assert(
-      prodUnset.apiBaseUrl === "/api" && prodUnset.socketUrl === "/",
-      "1. Production build without VITE_API_BASE_URL uses relative '/api' and '/' for single-origin deployment"
+      prodUnset.apiBaseUrl === "/api" && prodUnset.socketUrl === undefined,
+      "1. Unset VITE_API_BASE_URL in production uses same-origin '/api' and no hard-coded Socket.IO URL"
     );
 
     const explicitOrigin = resolveApiConfig({
@@ -68,11 +66,18 @@ async function runTests() {
       path.resolve(__dirname, "../src/store/useAuthStore.js"),
       "utf8"
     );
+    const viteConfigSrc = fs.readFileSync(
+      path.resolve(__dirname, "../vite.config.js"),
+      "utf8"
+    );
     assert(
       axiosInstance.defaults.baseURL === API_BASE_URL &&
         authStoreSrc.includes("SOCKET_URL") &&
-        typeof SOCKET_URL === "string",
-      "1. axios.js and useAuthStore.js both import shared config constants"
+        SOCKET_URL === undefined &&
+        viteConfigSrc.includes("'/api'") &&
+        viteConfigSrc.includes("'/socket.io'") &&
+        viteConfigSrc.includes("ws: true"),
+      "1. axios.js and useAuthStore.js share config and vite.config.js proxies /api and /socket.io"
     );
   }
 

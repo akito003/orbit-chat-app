@@ -9,6 +9,10 @@
  */
 
 import http from "http";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
 import express from "express";
 import mongoose from "mongoose";
 import { RATE_LIMITS } from "../src/config/rateLimits.config.js";
@@ -210,15 +214,64 @@ async function runTests() {
       "3. getTrustProxySetting parses truthy/falsy env values safely"
     );
 
-    const spaFallbackRegex = /^(?!\/api(?:\/|$)).*/;
+    const __filename = fileURLToPath(import.meta.url);
+    const __dirname = path.dirname(__filename);
+    const indexSrc = fs.readFileSync(path.resolve(__dirname, "../src/index.js"), "utf8");
     assert(
-      spaFallbackRegex.test("/") &&
-        spaFallbackRegex.test("/login") &&
-        !spaFallbackRegex.test("/api") &&
-        !spaFallbackRegex.test("/api/health") &&
-        !spaFallbackRegex.test("/api/messages/123"),
-      "3. Production SPA fallback regex matches UI routes and excludes /api/*"
+      indexSrc.includes('app.get("/api/health"') &&
+        indexSrc.includes('status: "ok"') &&
+        indexSrc.includes('app.set("trust proxy", trustProxy)') &&
+        indexSrc.includes('server.listen(PORT, "0.0.0.0"') &&
+        indexSrc.includes("../public") &&
+        indexSrc.includes('"/{*splat}"'),
+      "3. index.js configures /api/health, TRUST_PROXY, 0.0.0.0 binding, ../public, and Express 5 /{*splat}"
     );
+
+    // Express 5 /{*splat} SPA fallback + /api/health + /api & /socket.io exclusions
+    const tmpStaticDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-spa-test-"));
+    fs.writeFileSync(path.join(tmpStaticDir, "index.html"), "<html><body>PulseSPA</body></html>");
+    const spaApp = express();
+    spaApp.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
+    spaApp.use(express.static(tmpStaticDir));
+    spaApp.get("/{*splat}", (req, res, next) => {
+      if (
+        req.path === "/api" ||
+        req.path.startsWith("/api/") ||
+        req.path === "/socket.io" ||
+        req.path.startsWith("/socket.io/")
+      ) {
+        return next();
+      }
+      return res.sendFile(path.join(tmpStaticDir, "index.html"));
+    });
+    const spaServer = http.createServer(spaApp);
+    await new Promise((r) => spaServer.listen(0, "127.0.0.1", r));
+    const spaPort = spaServer.address().port;
+    try {
+      const rootRes = await fetch(`http://127.0.0.1:${spaPort}/`);
+      const rootHtml = await rootRes.text();
+      const deepRes = await fetch(`http://127.0.0.1:${spaPort}/profile`);
+      const deepHtml = await deepRes.text();
+      const healthRes = await fetch(`http://127.0.0.1:${spaPort}/api/health`);
+      const healthJson = await healthRes.json();
+      const missingApiRes = await fetch(`http://127.0.0.1:${spaPort}/api/missing`);
+      const socketRes = await fetch(`http://127.0.0.1:${spaPort}/socket.io/?EIO=4`);
+
+      assert(
+        rootRes.status === 200 &&
+          rootHtml.includes("PulseSPA") &&
+          deepRes.status === 200 &&
+          deepHtml.includes("PulseSPA") &&
+          healthRes.status === 200 &&
+          healthJson.status === "ok" &&
+          missingApiRes.status === 404 &&
+          socketRes.status === 404,
+        "3. Express 5 /{*splat} serves SPA on / and /profile, /api/health returns 200 ok, and excludes /api/* & /socket.io/*"
+      );
+    } finally {
+      await new Promise((r) => spaServer.close(r));
+      fs.rmSync(tmpStaticDir, { recursive: true, force: true });
+    }
 
     // Body limit separation: global 100kb vs update-profile 4mb
     const testApp = express();

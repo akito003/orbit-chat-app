@@ -196,7 +196,7 @@ export const useAuthStore = create((set, get) => ({
       socketError: null,
     });
 
-    const socket = ioClient(SOCKET_URL, {
+    const socketOptions = {
       autoConnect: false,
       reconnection: true,
       withCredentials: true,
@@ -273,7 +273,11 @@ export const useAuthStore = create((set, get) => ({
 
         settle({ token });
       },
-    });
+    };
+
+    const socket = SOCKET_URL
+      ? ioClient(SOCKET_URL, socketOptions)
+      : ioClient(socketOptions);
 
     set({ socket });
 
