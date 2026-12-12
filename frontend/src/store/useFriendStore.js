@@ -37,6 +37,15 @@ function updateDiscoverRelationship(discoverResults, targetUserId, patch) {
   return changed ? next : discoverResults;
 }
 
+let activeFriendConnectSocket = null;
+let activeFriendConnectHandler = null;
+let activeFriendDisconnectSocket = null;
+let activeFriendDisconnectHandler = null;
+let activeFriendConnectErrorSocket = null;
+let activeFriendConnectErrorHandler = null;
+let wasFriendSocketDisconnected = false;
+let hadFriendConnectError = false;
+
 export const useFriendStore = create((set, get) => ({
   friends: [],
   incomingRequests: [],
@@ -49,40 +58,62 @@ export const useFriendStore = create((set, get) => ({
   actionLoading: {},
   error: null,
 
-  getFriends: async () => {
-    set({ isFriendsLoading: true, isLoading: true, error: null });
+  getFriends: async ({ silent = false } = {}) => {
+    const requestAuthUserId = useAuthStore.getState().authUser?._id || null;
+    if (!silent) {
+      set({ isFriendsLoading: true, isLoading: true, error: null });
+    }
     try {
       const res = await axiosInstance.get("/friends");
+      const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
+      if (requestAuthUserId && currentAuthUserId !== requestAuthUserId) {
+        return;
+      }
       const unique = dedupeById(res.data || []);
       set({ friends: sortFriendsByName(unique) });
     } catch (error) {
       const message = error.response?.data?.message || "Failed to load friends";
-      set({ error: message });
-      toast.error(message);
+      if (!silent) {
+        set({ error: message });
+        toast.error(message);
+      }
     } finally {
-      set((state) => ({
-        isFriendsLoading: false,
-        isLoading: state.isRequestsLoading,
-      }));
+      if (!silent) {
+        set((state) => ({
+          isFriendsLoading: false,
+          isLoading: state.isRequestsLoading,
+        }));
+      }
     }
   },
 
-  getFriendRequests: async () => {
-    set({ isRequestsLoading: true, isLoading: true, error: null });
+  getFriendRequests: async ({ silent = false } = {}) => {
+    const requestAuthUserId = useAuthStore.getState().authUser?._id || null;
+    if (!silent) {
+      set({ isRequestsLoading: true, isLoading: true, error: null });
+    }
     try {
       const res = await axiosInstance.get("/friends/requests");
+      const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
+      if (requestAuthUserId && currentAuthUserId !== requestAuthUserId) {
+        return;
+      }
       const incoming = dedupeById(res.data?.incoming || []);
       const outgoing = dedupeById(res.data?.outgoing || []);
       set({ incomingRequests: incoming, outgoingRequests: outgoing });
     } catch (error) {
       const message = error.response?.data?.message || "Failed to load friend requests";
-      set({ error: message });
-      toast.error(message);
+      if (!silent) {
+        set({ error: message });
+        toast.error(message);
+      }
     } finally {
-      set((state) => ({
-        isRequestsLoading: false,
-        isLoading: state.isFriendsLoading,
-      }));
+      if (!silent) {
+        set((state) => ({
+          isRequestsLoading: false,
+          isLoading: state.isFriendsLoading,
+        }));
+      }
     }
   },
 
@@ -583,6 +614,50 @@ export const useFriendStore = create((set, get) => ({
     socket.off("friend:request_cancelled");
     socket.off("friend:removed");
 
+    if (activeFriendConnectSocket && activeFriendConnectHandler) {
+      activeFriendConnectSocket.off("connect", activeFriendConnectHandler);
+      activeFriendConnectSocket = null;
+      activeFriendConnectHandler = null;
+    }
+    if (activeFriendDisconnectSocket && activeFriendDisconnectHandler) {
+      activeFriendDisconnectSocket.off("disconnect", activeFriendDisconnectHandler);
+      activeFriendDisconnectSocket = null;
+      activeFriendDisconnectHandler = null;
+    }
+    if (activeFriendConnectErrorSocket && activeFriendConnectErrorHandler) {
+      activeFriendConnectErrorSocket.off("connect_error", activeFriendConnectErrorHandler);
+      activeFriendConnectErrorSocket = null;
+      activeFriendConnectErrorHandler = null;
+    }
+    wasFriendSocketDisconnected = false;
+    hadFriendConnectError = false;
+
+    activeFriendDisconnectHandler = () => {
+      if (useAuthStore.getState().socket !== socket) return;
+      wasFriendSocketDisconnected = true;
+    };
+    activeFriendDisconnectSocket = socket;
+    socket.on("disconnect", activeFriendDisconnectHandler);
+
+    activeFriendConnectErrorHandler = () => {
+      if (useAuthStore.getState().socket !== socket) return;
+      hadFriendConnectError = true;
+    };
+    activeFriendConnectErrorSocket = socket;
+    socket.on("connect_error", activeFriendConnectErrorHandler);
+
+    activeFriendConnectHandler = () => {
+      if (useAuthStore.getState().socket !== socket) return;
+      if (wasFriendSocketDisconnected || hadFriendConnectError) {
+        wasFriendSocketDisconnected = false;
+        hadFriendConnectError = false;
+        get().getFriends({ silent: true });
+        get().getFriendRequests({ silent: true });
+      }
+    };
+    activeFriendConnectSocket = socket;
+    socket.on("connect", activeFriendConnectHandler);
+
     socket.on("friend:request_received", (payload) => {
       get().handleRequestReceived(payload, socket);
     });
@@ -609,9 +684,28 @@ export const useFriendStore = create((set, get) => ({
       socket.off("friend:request_cancelled");
       socket.off("friend:removed");
     }
+    if (activeFriendConnectSocket && activeFriendConnectHandler) {
+      activeFriendConnectSocket.off("connect", activeFriendConnectHandler);
+      activeFriendConnectSocket = null;
+      activeFriendConnectHandler = null;
+    }
+    if (activeFriendDisconnectSocket && activeFriendDisconnectHandler) {
+      activeFriendDisconnectSocket.off("disconnect", activeFriendDisconnectHandler);
+      activeFriendDisconnectSocket = null;
+      activeFriendDisconnectHandler = null;
+    }
+    if (activeFriendConnectErrorSocket && activeFriendConnectErrorHandler) {
+      activeFriendConnectErrorSocket.off("connect_error", activeFriendConnectErrorHandler);
+      activeFriendConnectErrorSocket = null;
+      activeFriendConnectErrorHandler = null;
+    }
+    wasFriendSocketDisconnected = false;
+    hadFriendConnectError = false;
   },
 
   clearFriendState: () => {
+    wasFriendSocketDisconnected = false;
+    hadFriendConnectError = false;
     set({
       friends: [],
       incomingRequests: [],

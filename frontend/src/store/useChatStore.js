@@ -28,6 +28,8 @@ export function sortUsersByActivity(userList = []) {
 const TYPING_SAFETY_TIMEOUT_MS = 3500;
 const MAX_SEEN_BATCH_SIZE = 100;
 const MAX_PENDING_RECEIPTS = 200;
+const MAX_PROCESSED_MESSAGE_IDS = 2000;
+const MESSAGES_PAGE_LIMIT = 30;
 const TUESDAY_AI_ID = "tuesday-ai-companion";
 const OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
 const UNREAD_SYNC_CHANNEL_NAME = "pulse-unread-sync";
@@ -47,9 +49,41 @@ let lastReceiptUserId = null;
 let latestMessagesRequestSeq = 0;
 let activeConnectSocket = null;
 let activeConnectHandler = null;
+let activeDisconnectSocket = null;
+let activeDisconnectHandler = null;
+let activeConnectErrorSocket = null;
+let activeConnectErrorHandler = null;
+let wasSocketDisconnected = false;
+let hadConnectError = false;
 let authStoreUnsubscribe = null;
 let unreadSyncChannel = null;
 let unreadSyncMessageHandler = null;
+
+function addProcessedMessageId(existingSet, id) {
+  const nextSet = new Set(existingSet);
+  if (!id) return nextSet;
+  if (nextSet.has(id)) {
+    nextSet.delete(id);
+  }
+  nextSet.add(id);
+  while (nextSet.size > MAX_PROCESSED_MESSAGE_IDS) {
+    const oldestId = nextSet.values().next().value;
+    if (oldestId === undefined) break;
+    nextSet.delete(oldestId);
+  }
+  return nextSet;
+}
+
+function extractPaginatedMessages(payload) {
+  if (Array.isArray(payload)) {
+    return { messages: payload, hasMore: false, nextCursor: null };
+  }
+  return {
+    messages: Array.isArray(payload?.messages) ? payload.messages : [],
+    hasMore: Boolean(payload?.hasMore),
+    nextCursor: payload?.nextCursor ?? null,
+  };
+}
 
 function isValidObjectId(id) {
   return typeof id === "string" && OBJECT_ID_REGEX.test(id);
@@ -210,6 +244,8 @@ function ensureAuthSubscription() {
       acknowledgedDeliveredIds = new Set();
       lastAckUserId = null;
       lastAckSocket = null;
+      wasSocketDisconnected = false;
+      hadConnectError = false;
       latestMessagesRequestSeq++;
       unreadMessageIdsByPeer.clear();
     }
@@ -298,24 +334,107 @@ function emitDeliveryAcks(candidateMessages = []) {
 
 export const useChatStore = create((set, get) => ({
   messages: [],
+  hasMoreMessages: false,
+  nextMessageCursor: null,
   users: [],
   selectedUser: null,
   isUsersLoading: false,
   isMessagesLoading: false,
+  isLoadingOlderMessages: false,
   unreadCounts: {}, // Map: userId -> unread count
   processedMessageIds: new Set(),
   typingUsers: {}, // Map: senderId -> true
 
-  getUsers: async () => {
-    set({ isUsersLoading: true });
+  getUsers: async ({ silent = false, syncUnread = false } = {}) => {
+    ensureAuthSubscription();
+    const requestAuthUserId = useAuthStore.getState().authUser?._id || null;
+    if (!silent) {
+      set({ isUsersLoading: true });
+    }
     try {
       const res = await axiosInstance.get("/messages/users");
-      const sorted = sortUsersByActivity(res.data);
-      set({ users: sorted });
+      const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
+      if (requestAuthUserId && currentAuthUserId !== requestAuthUserId) {
+        return [];
+      }
+
+      const rawUsers = Array.isArray(res.data) ? res.data : [];
+      const sorted = sortUsersByActivity(rawUsers);
+
+      if (!syncUnread || !currentAuthUserId) {
+        set({ users: sorted });
+        return sorted;
+      }
+
+      const selectedUserId = get().selectedUser?._id || null;
+      let nextProcessed = get().processedMessageIds;
+      let nextUnreadCounts = { ...(get().unreadCounts || {}) };
+      let unreadChanged = false;
+      const undeliveredIncoming = [];
+
+      for (const peer of sorted) {
+        const peerId = peer?._id;
+        if (!peerId || isTuesdayAiPeer(peer)) continue;
+        const lastMsg = peer.lastMessage;
+        if (!lastMsg?._id) continue;
+
+        const isIncoming =
+          lastMsg.senderId === peerId && lastMsg.receiverId === currentAuthUserId;
+        if (!isIncoming) continue;
+
+        if (!lastMsg.deliveredAt && lastMsg.receiptsTracked === true) {
+          undeliveredIncoming.push(lastMsg);
+        }
+
+        if (peerId === selectedUserId) {
+          if ((nextUnreadCounts[peerId] || 0) !== 0 || unreadMessageIdsByPeer.has(peerId)) {
+            unreadMessageIdsByPeer.delete(peerId);
+            nextUnreadCounts[peerId] = 0;
+            unreadChanged = true;
+          }
+          continue;
+        }
+
+        if (!lastMsg.seenAt) {
+          const peerSet = unreadMessageIdsByPeer.get(peerId) || new Set();
+          if (!nextProcessed.has(lastMsg._id) && !peerSet.has(lastMsg._id)) {
+            nextProcessed = addProcessedMessageId(nextProcessed, lastMsg._id);
+            peerSet.add(lastMsg._id);
+            unreadMessageIdsByPeer.set(peerId, peerSet);
+            nextUnreadCounts[peerId] = peerSet.size;
+            unreadChanged = true;
+          }
+        } else if (
+          unreadMessageIdsByPeer.has(peerId) ||
+          (nextUnreadCounts[peerId] || 0) > 0
+        ) {
+          unreadMessageIdsByPeer.delete(peerId);
+          nextUnreadCounts[peerId] = 0;
+          unreadChanged = true;
+        }
+      }
+
+      if (undeliveredIncoming.length > 0) {
+        emitDeliveryAcks(undeliveredIncoming);
+      }
+
+      set({
+        users: sorted,
+        ...(unreadChanged ? { unreadCounts: nextUnreadCounts } : {}),
+        ...(nextProcessed !== get().processedMessageIds
+          ? { processedMessageIds: nextProcessed }
+          : {}),
+      });
+      return sorted;
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to load users");
+      if (!silent) {
+        toast.error(error.response?.data?.message || "Failed to load users");
+      }
+      return [];
     } finally {
-      set({ isUsersLoading: false });
+      if (!silent) {
+        set({ isUsersLoading: false });
+      }
     }
   },
 
@@ -325,10 +444,16 @@ export const useChatStore = create((set, get) => ({
     const requestAuthUserId = useAuthStore.getState().authUser?._id || null;
     syncReceiptUserContext(requestAuthUserId);
 
-    set({ isMessagesLoading: true });
+    set({ isMessagesLoading: true, isLoadingOlderMessages: false });
     try {
-      const res = await axiosInstance.get(`/messages/${userId}`);
-      const loadedMessages = Array.isArray(res.data) ? res.data : [];
+      const res = await axiosInstance.get(`/messages/${userId}`, {
+        params: { limit: MESSAGES_PAGE_LIMIT },
+      });
+      const {
+        messages: loadedMessages,
+        hasMore,
+        nextCursor,
+      } = extractPaginatedMessages(res.data);
 
       const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
       if (!currentAuthUserId || currentAuthUserId !== requestAuthUserId) {
@@ -353,10 +478,19 @@ export const useChatStore = create((set, get) => ({
       if (!isTuesdayAiPeer(userId)) {
         unreadMessageIdsByPeer.delete(userId);
         const unreadCounts = { ...get().unreadCounts, [userId]: 0 };
-        set({ messages: mergedMessages, unreadCounts });
+        set({
+          messages: mergedMessages,
+          hasMoreMessages: hasMore,
+          nextMessageCursor: nextCursor,
+          unreadCounts,
+        });
         broadcastConversationCleared(userId);
       } else {
-        set({ messages: mergedMessages });
+        set({
+          messages: mergedMessages,
+          hasMoreMessages: hasMore,
+          nextMessageCursor: nextCursor,
+        });
       }
     } catch (error) {
       const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
@@ -367,7 +501,7 @@ export const useChatStore = create((set, get) => ({
         currentAuthUserId === requestAuthUserId &&
         (!currentSelected || currentSelected._id === userId)
       ) {
-        set({ messages: [] });
+        set({ messages: [], hasMoreMessages: false, nextMessageCursor: null });
         toast.error(error.response?.data?.message || "Failed to load messages");
       }
     } finally {
@@ -377,16 +511,215 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
+  loadOlderMessages: async () => {
+    ensureAuthSubscription();
+    const {
+      selectedUser,
+      hasMoreMessages,
+      nextMessageCursor,
+      isLoadingOlderMessages,
+      isMessagesLoading,
+    } = get();
+
+    if (
+      !selectedUser?._id ||
+      isTuesdayAiPeer(selectedUser) ||
+      !hasMoreMessages ||
+      !nextMessageCursor ||
+      isLoadingOlderMessages ||
+      isMessagesLoading
+    ) {
+      return [];
+    }
+
+    const targetUserId = selectedUser._id;
+    const cursor = nextMessageCursor;
+    const requestSeq = latestMessagesRequestSeq;
+    const requestAuthUserId = useAuthStore.getState().authUser?._id || null;
+
+    set({ isLoadingOlderMessages: true });
+    try {
+      const res = await axiosInstance.get(`/messages/${targetUserId}`, {
+        params: { before: cursor, limit: MESSAGES_PAGE_LIMIT },
+      });
+      const {
+        messages: olderRaw,
+        hasMore,
+        nextCursor,
+      } = extractPaginatedMessages(res.data);
+
+      const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
+      const currentSelected = get().selectedUser;
+      if (
+        !currentAuthUserId ||
+        currentAuthUserId !== requestAuthUserId ||
+        requestSeq !== latestMessagesRequestSeq ||
+        currentSelected?._id !== targetUserId
+      ) {
+        return [];
+      }
+
+      const mergedOlder = olderRaw.map(applyPendingReceipt);
+      emitDeliveryAcks(mergedOlder);
+
+      const currentMessages = get().messages;
+      const existingIds = new Set(currentMessages.map((m) => m._id));
+      const uniqueOlder = mergedOlder.filter((m) => m?._id && !existingIds.has(m._id));
+
+      set({
+        messages: [...uniqueOlder, ...currentMessages],
+        hasMoreMessages: hasMore,
+        nextMessageCursor: nextCursor,
+      });
+      return uniqueOlder;
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to load older messages");
+      return [];
+    } finally {
+      if (requestSeq === latestMessagesRequestSeq) {
+        set({ isLoadingOlderMessages: false });
+      }
+    }
+  },
+
+  backfillMessages: async () => {
+    ensureAuthSubscription();
+    const { selectedUser, messages, isMessagesLoading } = get();
+    if (!selectedUser?._id || isTuesdayAiPeer(selectedUser) || isMessagesLoading) {
+      return [];
+    }
+
+    if (!Array.isArray(messages) || messages.length === 0) {
+      await get().getMessages(selectedUser._id);
+      return get().messages;
+    }
+
+    let newestMsg = null;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (isValidObjectId(messages[i]?._id)) {
+        newestMsg = messages[i];
+        break;
+      }
+    }
+    if (!newestMsg) {
+      newestMsg = messages[messages.length - 1];
+    }
+    if (!newestMsg?._id) return [];
+
+    const targetUserId = selectedUser._id;
+    const requestSeq = latestMessagesRequestSeq;
+    const requestAuthUserId = useAuthStore.getState().authUser?._id || null;
+    const collected = [];
+    let afterCursor = newestMsg._id;
+    let pages = 0;
+
+    try {
+      while (afterCursor && pages < 5) {
+        pages++;
+        const res = await axiosInstance.get(`/messages/${targetUserId}`, {
+          params: { after: afterCursor, limit: MESSAGES_PAGE_LIMIT },
+        });
+        const {
+          messages: newerRaw,
+          hasMore,
+          nextCursor,
+        } = extractPaginatedMessages(res.data);
+
+        const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
+        if (
+          !currentAuthUserId ||
+          currentAuthUserId !== requestAuthUserId ||
+          requestSeq !== latestMessagesRequestSeq ||
+          get().selectedUser?._id !== targetUserId
+        ) {
+          return [];
+        }
+
+        if (newerRaw.length === 0) break;
+        const merged = newerRaw.map(applyPendingReceipt);
+        emitDeliveryAcks(merged);
+        collected.push(...merged);
+
+        if (!hasMore || !nextCursor || nextCursor === afterCursor) break;
+        afterCursor = nextCursor;
+      }
+
+      if (collected.length > 0) {
+        const currentMessages = get().messages;
+        const existingIds = new Set(currentMessages.map((m) => m._id));
+        const seenCollected = new Set();
+        const uniqueNew = [];
+        for (const m of collected) {
+          if (!m?._id || existingIds.has(m._id) || seenCollected.has(m._id)) {
+            continue;
+          }
+          seenCollected.add(m._id);
+          uniqueNew.push(m);
+        }
+
+        if (uniqueNew.length > 0) {
+          let nextProcessed = get().processedMessageIds;
+          for (const m of uniqueNew) {
+            nextProcessed = addProcessedMessageId(nextProcessed, m._id);
+          }
+
+          const combined = [...currentMessages, ...uniqueNew]
+            .map((msg, idx) => ({ msg, idx }))
+            .sort((a, b) => {
+              const tA = a.msg?.createdAt ? new Date(a.msg.createdAt).getTime() : NaN;
+              const tB = b.msg?.createdAt ? new Date(b.msg.createdAt).getTime() : NaN;
+              if (!Number.isNaN(tA) && !Number.isNaN(tB) && tA !== tB) {
+                return tA - tB;
+              }
+              return a.idx - b.idx;
+            })
+            .map((entry) => entry.msg);
+
+          set({
+            messages: combined,
+            processedMessageIds: nextProcessed,
+          });
+        }
+        return uniqueNew;
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  },
+
+  handleSocketReconnect: async () => {
+    const authUserId = useAuthStore.getState().authUser?._id;
+    if (!authUserId) return;
+
+    await Promise.allSettled([
+      get().backfillMessages(),
+      get().getUsers({ silent: true, syncUnread: true }),
+    ]);
+  },
+
   setSelectedUser: (selectedUser) => {
     ensureAuthSubscription();
     latestMessagesRequestSeq++;
+    const prevSelectedId = get().selectedUser?._id || null;
+    const nextSelectedId = selectedUser?._id || null;
+    const isConversationSwitch = prevSelectedId !== nextSelectedId;
+    const resetPagination = isConversationSwitch
+      ? {
+          messages: [],
+          hasMoreMessages: false,
+          nextMessageCursor: null,
+          isLoadingOlderMessages: false,
+        }
+      : {};
+
     if (selectedUser?._id && !isTuesdayAiPeer(selectedUser)) {
       unreadMessageIdsByPeer.delete(selectedUser._id);
       const unreadCounts = { ...get().unreadCounts, [selectedUser._id]: 0 };
-      set({ selectedUser, unreadCounts });
+      set({ selectedUser, unreadCounts, ...resetPagination });
       broadcastConversationCleared(selectedUser._id);
     } else {
-      set({ selectedUser });
+      set({ selectedUser, ...resetPagination });
     }
   },
 
@@ -413,11 +746,11 @@ export const useChatStore = create((set, get) => ({
 
       const savedMessage = applyPendingReceipt(res.data);
 
-      // Mark message ID as processed to guard against socket loopback
-      const updatedProcessedIds = new Set(processedMessageIds);
-      if (savedMessage?._id) {
-        updatedProcessedIds.add(savedMessage._id);
-      }
+      // Mark message ID as processed to guard against socket loopback (bounded Set)
+      const updatedProcessedIds = addProcessedMessageId(
+        processedMessageIds,
+        savedMessage?._id
+      );
 
       // Update conversation's lastMessage and re-sort conversations reactively
       let foundInUsers = false;
@@ -466,12 +799,14 @@ export const useChatStore = create((set, get) => ({
 
     syncReceiptUserContext(currentAuthUser._id);
 
-    // 1. Duplicate event protection
+    // 1. Duplicate event protection (bounded Set, evicts oldest)
     if (processedMessageIds.has(newMessage._id)) {
       return;
     }
-    const updatedProcessedIds = new Set(processedMessageIds);
-    updatedProcessedIds.add(newMessage._id);
+    const updatedProcessedIds = addProcessedMessageId(
+      processedMessageIds,
+      newMessage._id
+    );
 
     const hydratedMessage = applyPendingReceipt(newMessage);
 
@@ -797,10 +1132,41 @@ export const useChatStore = create((set, get) => ({
       activeConnectSocket = null;
       activeConnectHandler = null;
     }
+    if (activeDisconnectSocket && activeDisconnectHandler) {
+      activeDisconnectSocket.off("disconnect", activeDisconnectHandler);
+      activeDisconnectSocket = null;
+      activeDisconnectHandler = null;
+    }
+    if (activeConnectErrorSocket && activeConnectErrorHandler) {
+      activeConnectErrorSocket.off("connect_error", activeConnectErrorHandler);
+      activeConnectErrorSocket = null;
+      activeConnectErrorHandler = null;
+    }
+    wasSocketDisconnected = false;
+    hadConnectError = false;
+
+    activeDisconnectHandler = () => {
+      if (useAuthStore.getState().socket !== socket) return;
+      wasSocketDisconnected = true;
+    };
+    activeDisconnectSocket = socket;
+    socket.on("disconnect", activeDisconnectHandler);
+
+    activeConnectErrorHandler = () => {
+      if (useAuthStore.getState().socket !== socket) return;
+      hadConnectError = true;
+    };
+    activeConnectErrorSocket = socket;
+    socket.on("connect_error", activeConnectErrorHandler);
 
     activeConnectHandler = () => {
       if (useAuthStore.getState().socket !== socket) return;
       acknowledgedDeliveredIds = new Set();
+      if (wasSocketDisconnected || hadConnectError) {
+        wasSocketDisconnected = false;
+        hadConnectError = false;
+        get().handleSocketReconnect();
+      }
     };
     activeConnectSocket = socket;
     socket.on("connect", activeConnectHandler);
@@ -837,6 +1203,18 @@ export const useChatStore = create((set, get) => ({
       activeConnectSocket = null;
       activeConnectHandler = null;
     }
+    if (activeDisconnectSocket && activeDisconnectHandler) {
+      activeDisconnectSocket.off("disconnect", activeDisconnectHandler);
+      activeDisconnectSocket = null;
+      activeDisconnectHandler = null;
+    }
+    if (activeConnectErrorSocket && activeConnectErrorHandler) {
+      activeConnectErrorSocket.off("connect_error", activeConnectErrorHandler);
+      activeConnectErrorSocket = null;
+      activeConnectErrorHandler = null;
+    }
+    wasSocketDisconnected = false;
+    hadConnectError = false;
     get().clearTypingState();
   },
 

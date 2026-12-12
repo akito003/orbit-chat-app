@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useChatStore } from "../store/useChatStore.js";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useAiStore } from "../store/useAiStore.js";
@@ -18,7 +18,10 @@ const ChatContainer = () => {
   const {
     messages,
     getMessages,
+    loadOlderMessages,
+    hasMoreMessages,
     isMessagesLoading,
+    isLoadingOlderMessages,
     selectedUser,
     typingUsers,
   } = useChatStore();
@@ -28,7 +31,6 @@ const ChatContainer = () => {
     isAiLoading,
     isAiHistoryLoading,
     fetchAiHistory,
-    sendAiMessage,
   } = useAiStore();
 
   const { authUser } = useAuthStore();
@@ -37,6 +39,14 @@ const ChatContainer = () => {
   const scrollContainerRef = useRef(null);
   const visibilityControllerRef = useRef(null);
   const initialPositionedConversationRef = useRef(null);
+  const pendingPrependRestoreRef = useRef(null);
+  const latestLastIdRef = useRef(null);
+  const prevScrollMetaRef = useRef({
+    conversationId: null,
+    lastId: null,
+    isAiLoading: false,
+    isRecipientTyping: false,
+  });
 
   const isAi = selectedUser?.isAi;
   const isFriend = !isAi && Boolean(selectedUser?._id && friends.some((f) => f._id === selectedUser._id));
@@ -48,6 +58,38 @@ const ChatContainer = () => {
   const registerMessageVisibility = useCallback((messageId, element) => {
     visibilityControllerRef.current?.registerElement(messageId, element);
   }, []);
+
+  const handleScroll = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (
+      !container ||
+      isAi ||
+      isLoading ||
+      isLoadingOlderMessages ||
+      !hasMoreMessages ||
+      !selectedUser?._id
+    ) {
+      return;
+    }
+    if (initialPositionedConversationRef.current !== selectedUser._id) {
+      return;
+    }
+    if (container.scrollTop <= 80) {
+      pendingPrependRestoreRef.current = {
+        conversationId: selectedUser._id,
+        scrollHeight: container.scrollHeight,
+        scrollTop: container.scrollTop,
+      };
+      loadOlderMessages();
+    }
+  }, [
+    isAi,
+    isLoading,
+    isLoadingOlderMessages,
+    hasMoreMessages,
+    selectedUser,
+    loadOlderMessages,
+  ]);
 
   useEffect(() => {
     const controller = createSeenVisibilityController({
@@ -120,6 +162,12 @@ const ChatContainer = () => {
         scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
       }
       initialPositionedConversationRef.current = selectedUser._id;
+      prevScrollMetaRef.current = {
+        conversationId: selectedUser._id,
+        lastId: latestLastIdRef.current,
+        isAiLoading: false,
+        isRecipientTyping: false,
+      };
       controller.setConversation(null, null, { isAi: true });
       return;
     }
@@ -131,6 +179,12 @@ const ChatContainer = () => {
       controller,
       onPositioned: (convId) => {
         initialPositionedConversationRef.current = convId;
+        prevScrollMetaRef.current = {
+          conversationId: convId,
+          lastId: latestLastIdRef.current,
+          isAiLoading: false,
+          isRecipientTyping: false,
+        };
       },
     });
 
@@ -143,6 +197,7 @@ const ChatContainer = () => {
   }, [selectedUser?._id, isAi, isLoading]);
 
   useEffect(() => {
+    pendingPrependRestoreRef.current = null;
     if (selectedUser?.isAi) {
       fetchAiHistory();
     } else if (selectedUser?._id) {
@@ -155,12 +210,59 @@ const ChatContainer = () => {
     fetchAiHistory,
   ]);
 
+  useLayoutEffect(() => {
+    const lastMsg =
+      activeMessages && activeMessages.length > 0
+        ? activeMessages[activeMessages.length - 1]
+        : null;
+    latestLastIdRef.current =
+      lastMsg?._id || (activeMessages?.length ? String(activeMessages.length) : null);
+
+    const container = scrollContainerRef.current;
+    const pending = pendingPrependRestoreRef.current;
+    if (!container || !pending) return;
+
+    if (!selectedUser?._id || pending.conversationId !== selectedUser._id) {
+      pendingPrependRestoreRef.current = null;
+      return;
+    }
+
+    if (!isLoadingOlderMessages) {
+      const heightDelta = container.scrollHeight - pending.scrollHeight;
+      if (heightDelta > 0) {
+        container.scrollTop = pending.scrollTop + heightDelta;
+      }
+      pendingPrependRestoreRef.current = null;
+    }
+  }, [activeMessages, selectedUser?._id, isLoadingOlderMessages]);
+
   useEffect(() => {
     if (isLoading || !selectedUser?._id) return;
     if (initialPositionedConversationRef.current !== selectedUser._id) {
       return;
     }
-    if (messageEndRef.current && activeMessages) {
+
+    const lastMsg =
+      activeMessages && activeMessages.length > 0
+        ? activeMessages[activeMessages.length - 1]
+        : null;
+    const lastId = lastMsg?._id || (activeMessages?.length ? String(activeMessages.length) : null);
+    const prev = prevScrollMetaRef.current;
+
+    const isSameConv = prev.conversationId === selectedUser._id;
+    const appendedAtBottom = isSameConv && lastId !== null && lastId !== prev.lastId;
+    const typingStarted =
+      isSameConv &&
+      ((isAiLoading && !prev.isAiLoading) || (isRecipientTyping && !prev.isRecipientTyping));
+
+    prevScrollMetaRef.current = {
+      conversationId: selectedUser._id,
+      lastId,
+      isAiLoading,
+      isRecipientTyping,
+    };
+
+    if ((appendedAtBottom || typingStarted) && messageEndRef.current) {
       messageEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
   }, [activeMessages, isAiLoading, isRecipientTyping, isLoading, selectedUser?._id]);
@@ -184,8 +286,14 @@ const ChatContainer = () => {
 
       <div
         ref={scrollContainerRef}
+        onScroll={handleScroll}
         className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-thin scrollbar-thumb-zinc-800"
       >
+        {!isAi && isLoadingOlderMessages && (
+          <div className="flex justify-center py-2">
+            <span className="text-xs text-zinc-500">Loading older messages...</span>
+          </div>
+        )}
         {activeMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-8 text-zinc-500">
             <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3">

@@ -7,6 +7,35 @@ import { useAiStore } from "./useAiStore.js";
 import { useFriendStore } from "./useFriendStore.js";
 
 const BASE_URL = import.meta.env?.MODE === "development" ? "http://localhost:5001" : "/";
+export const MAX_AUTH_RETRY_ATTEMPTS = 3;
+
+const AUTH_ERROR_CODES = new Set([
+  "NO_TOKEN",
+  "TOKEN_EXPIRED",
+  "TOKEN_INVALID",
+  "INVALID_TOKEN_PAYLOAD",
+  "USER_NOT_FOUND",
+  "AUTH_ERROR",
+]);
+
+const intentionalDisconnectSockets = new WeakSet();
+let networkListenersAttached = false;
+
+export function getBrowserOnlineStatus() {
+  if (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean") {
+    return navigator.onLine;
+  }
+  return true;
+}
+
+export function isSocketAuthError(err) {
+  if (!err) return false;
+  if (err.data?.code && AUTH_ERROR_CODES.has(err.data.code)) {
+    return true;
+  }
+  const message = typeof err.message === "string" ? err.message : "";
+  return message.toLowerCase().includes("authentication error");
+}
 
 export const useAuthStore = create((set, get) => ({
   authUser: null,
@@ -15,8 +44,44 @@ export const useAuthStore = create((set, get) => ({
   onlineUsers: [],
   socket: null,
   getToken: null,
+  isOnline: getBrowserOnlineStatus(),
+  connectionStatus: "idle", // "idle" | "connecting" | "connected" | "reconnecting" | "offline" | "auth_failed"
+  socketError: null,
 
   setGetToken: (fn) => set({ getToken: fn }),
+
+  initNetworkListeners: () => {
+    if (networkListenersAttached) return;
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+      return;
+    }
+    networkListenersAttached = true;
+
+    window.addEventListener("offline", () => {
+      const { authUser } = get();
+      set({
+        isOnline: false,
+        connectionStatus: authUser ? "offline" : "idle",
+      });
+    });
+
+    window.addEventListener("online", () => {
+      const { authUser, socket, connectionStatus } = get();
+      set({ isOnline: true });
+
+      if (!authUser) {
+        set({ connectionStatus: "idle" });
+        return;
+      }
+
+      if (socket && !socket.connected && connectionStatus !== "auth_failed") {
+        set({ connectionStatus: "reconnecting" });
+        if (typeof socket.connect === "function") {
+          socket.connect();
+        }
+      }
+    });
+  },
 
   syncAuthUser: async () => {
     set({ isCheckingAuth: true });
@@ -35,11 +100,20 @@ export const useAuthStore = create((set, get) => ({
   clearAuth: () => {
     get().disconnectSocket();
     useChatStore.getState().clearTypingState();
-    set({ authUser: null, onlineUsers: [], isCheckingAuth: false });
+    set({
+      authUser: null,
+      onlineUsers: [],
+      isCheckingAuth: false,
+      connectionStatus: "idle",
+      socketError: null,
+    });
 
     // Clean up private conversation and friendship stores to prevent data leakage across account switches
     useChatStore.setState({
       messages: [],
+      hasMoreMessages: false,
+      nextMessageCursor: null,
+      isLoadingOlderMessages: false,
       users: [],
       selectedUser: null,
       unreadCounts: {},
@@ -65,31 +139,211 @@ export const useAuthStore = create((set, get) => ({
     }
   },
 
-  connectSocket: async () => {
-    const { authUser, socket: existingSocket, getToken } = get();
-    if (!authUser) return;
-    if (existingSocket?.connected) return;
+  connectSocket: async ({ ioClient = io, authRetryDelayMs } = {}) => {
+    const { authUser, socket: existingSocket } = get();
+    if (!authUser) return null;
+    if (existingSocket?.connected) return existingSocket;
+
+    get().initNetworkListeners();
 
     if (existingSocket) {
+      intentionalDisconnectSockets.add(existingSocket);
       existingSocket.disconnect();
     }
 
-    let token = null;
-    if (getToken) {
-      try {
-        token = await getToken();
-      } catch (err) {
-        console.error("Error retrieving Clerk token for socket connection:", err);
-      }
-    }
+    let authRetryCount = 0;
+    let forceTokenRefresh = false;
+    let countedFailureForAttempt = false;
+    let authRetryTimer = null;
 
-    const socket = io(BASE_URL, {
-      auth: { token },
-      withCredentials: true,
+    const clearAuthRetryTimer = () => {
+      if (authRetryTimer) {
+        clearTimeout(authRetryTimer);
+        authRetryTimer = null;
+      }
+    };
+
+    const scheduleAuthRetry = (targetSocket) => {
+      clearAuthRetryTimer();
+      if (!getBrowserOnlineStatus()) {
+        return;
+      }
+      const delayMs =
+        typeof authRetryDelayMs === "number"
+          ? authRetryDelayMs
+          : Math.min(1000 * authRetryCount, 5000);
+      authRetryTimer = setTimeout(() => {
+        authRetryTimer = null;
+        if (
+          get().socket !== targetSocket ||
+          targetSocket.connected ||
+          intentionalDisconnectSockets.has(targetSocket) ||
+          !get().authUser ||
+          !getBrowserOnlineStatus()
+        ) {
+          return;
+        }
+        if (typeof targetSocket.connect === "function") {
+          targetSocket.connect();
+        }
+      }, delayMs);
+    };
+
+    const online = getBrowserOnlineStatus();
+    set({
+      isOnline: online,
+      connectionStatus: online ? "connecting" : "offline",
+      socketError: null,
     });
 
-    socket.connect();
+    const socket = ioClient(BASE_URL, {
+      autoConnect: false,
+      reconnection: true,
+      withCredentials: true,
+      auth: async (cb) => {
+        const settle = (payload) => {
+          if (typeof cb === "function") {
+            cb(payload);
+          }
+        };
+
+        if (get().socket !== socket || !get().authUser) {
+          settle({});
+          return;
+        }
+
+        const tokenGetter = get().getToken;
+        if (typeof tokenGetter !== "function") {
+          settle({});
+          return;
+        }
+
+        const shouldSkipCache = forceTokenRefresh;
+        forceTokenRefresh = false;
+        countedFailureForAttempt = false;
+
+        let token = null;
+        let fetchError = null;
+        try {
+          token = shouldSkipCache
+            ? await tokenGetter({ skipCache: true })
+            : await tokenGetter();
+        } catch (err) {
+          fetchError = err;
+          console.error("Error retrieving Clerk token for socket connection:", err);
+        }
+
+        if (get().socket !== socket || !get().authUser) {
+          settle({});
+          return;
+        }
+
+        if (fetchError || !token) {
+          countedFailureForAttempt = true;
+          forceTokenRefresh = true;
+
+          if (!getBrowserOnlineStatus()) {
+            set({ connectionStatus: "offline" });
+            settle({});
+            return;
+          }
+
+          authRetryCount += 1;
+
+          if (authRetryCount > MAX_AUTH_RETRY_ATTEMPTS) {
+            clearAuthRetryTimer();
+            intentionalDisconnectSockets.add(socket);
+            set({
+              connectionStatus: "auth_failed",
+              socketError: "Unable to refresh authentication token",
+            });
+            settle({});
+            if (typeof socket.disconnect === "function") {
+              socket.disconnect();
+            }
+            return;
+          }
+
+          set({
+            connectionStatus: "reconnecting",
+          });
+          settle({});
+          return;
+        }
+
+        settle({ token });
+      },
+    });
+
     set({ socket });
+
+    socket.on("connect", () => {
+      if (get().socket !== socket) return;
+      clearAuthRetryTimer();
+      authRetryCount = 0;
+      forceTokenRefresh = false;
+      countedFailureForAttempt = false;
+      set({
+        isOnline: getBrowserOnlineStatus(),
+        connectionStatus: "connected",
+        socketError: null,
+      });
+    });
+
+    socket.on("connect_error", (err) => {
+      if (get().socket !== socket) return;
+      if (intentionalDisconnectSockets.has(socket)) return;
+
+      const onlineNow = getBrowserOnlineStatus();
+      const authFailure = isSocketAuthError(err) || countedFailureForAttempt;
+
+      if (authFailure) {
+        forceTokenRefresh = true;
+
+        if (!onlineNow) {
+          clearAuthRetryTimer();
+          set({
+            isOnline: false,
+            connectionStatus: "offline",
+            socketError: null,
+          });
+          return;
+        }
+
+        if (!countedFailureForAttempt) {
+          authRetryCount += 1;
+          countedFailureForAttempt = true;
+        }
+
+        if (authRetryCount > MAX_AUTH_RETRY_ATTEMPTS) {
+          clearAuthRetryTimer();
+          intentionalDisconnectSockets.add(socket);
+          set({
+            isOnline: onlineNow,
+            connectionStatus: "auth_failed",
+            socketError: err?.message || "Authentication failed",
+          });
+          if (typeof socket.disconnect === "function") {
+            socket.disconnect();
+          }
+          return;
+        }
+
+        set({
+          isOnline: onlineNow,
+          connectionStatus: "reconnecting",
+          socketError: err?.message || null,
+        });
+        scheduleAuthRetry(socket);
+        return;
+      }
+
+      set({
+        isOnline: onlineNow,
+        connectionStatus: onlineNow ? "reconnecting" : "offline",
+        socketError: null,
+      });
+    });
 
     socket.on("getOnlineUsers", (userIds) => {
       if (get().socket === socket) {
@@ -97,16 +351,43 @@ export const useAuthStore = create((set, get) => ({
       }
     });
 
-    socket.on("disconnect", () => {
-      if (get().socket === socket) {
-        useChatStore.getState().clearTypingState();
+    socket.on("disconnect", (reason) => {
+      if (get().socket !== socket) return;
+      useChatStore.getState().clearTypingState();
+
+      if (intentionalDisconnectSockets.has(socket) || reason === "io client disconnect") {
+        clearAuthRetryTimer();
+        return;
       }
+
+      const onlineNow = getBrowserOnlineStatus();
+      set({
+        isOnline: onlineNow,
+        connectionStatus: onlineNow ? "reconnecting" : "offline",
+        onlineUsers: [],
+      });
     });
+
+    if (typeof socket.connect === "function") {
+      socket.connect();
+    }
+
+    return socket;
   },
 
   disconnectSocket: () => {
     useChatStore.getState().clearTypingState();
-    if (get().socket?.connected) get().socket.disconnect();
-    set({ socket: null });
+    const socket = get().socket;
+    if (socket) {
+      intentionalDisconnectSockets.add(socket);
+      if (typeof socket.disconnect === "function") {
+        socket.disconnect();
+      }
+    }
+    set({
+      socket: null,
+      connectionStatus: "idle",
+      socketError: null,
+    });
   },
 }));

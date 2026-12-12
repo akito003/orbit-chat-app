@@ -98,17 +98,34 @@ async function runTests() {
   }
   assert(schema.options.timestamps === true, "Schema timestamps option remains true");
 
-  // 4. Compound index and existing uploadId index, no duplicates
+  // 4. Compound conversation indexes and existing uploadId index, no duplicates
   const indexes = schema.indexes();
-  const conversationIndexes = indexes.filter(
+  const senderFirstIndexes = indexes.filter(
     ([fields]) =>
-      fields.senderId === 1 &&
-      fields.receiverId === 1 &&
-      fields.createdAt === -1
+      JSON.stringify(Object.entries(fields)) ===
+      JSON.stringify([
+        ["senderId", 1],
+        ["receiverId", 1],
+        ["createdAt", -1],
+      ])
   );
   assert(
-    conversationIndexes.length === 1,
+    senderFirstIndexes.length === 1,
     "Compound index { senderId: 1, receiverId: 1, createdAt: -1 } is defined exactly once"
+  );
+
+  const receiverFirstIndexes = indexes.filter(
+    ([fields]) =>
+      JSON.stringify(Object.entries(fields)) ===
+      JSON.stringify([
+        ["receiverId", 1],
+        ["senderId", 1],
+        ["createdAt", -1],
+      ])
+  );
+  assert(
+    receiverFirstIndexes.length === 1,
+    "Compound index { receiverId: 1, senderId: 1, createdAt: -1 } is defined exactly once"
   );
 
   const uploadIndexes = indexes.filter(([fields]) => fields.uploadId === 1);

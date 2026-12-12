@@ -396,7 +396,7 @@ async function runTests() {
       );
 
       // getMessages also clears active unread count and broadcasts conversation:cleared
-      axiosInstance.get = async () => ({ data: [] });
+      axiosInstance.get = async () => ({ data: { messages: [], hasMore: false, nextCursor: null } });
       await useChatStore.getState().getMessages(USER_A);
       assert(
         useChatStore.getState().unreadCounts[USER_A] === 0 &&
@@ -495,7 +495,7 @@ async function runTests() {
       });
       axiosInstance.get = async (url) => {
         if (url === `/messages/${USER_C}`) return firstPromise;
-        return { data: [] };
+        return { data: { messages: [], hasMore: false, nextCursor: null } };
       };
 
       const pendingGetC = useChatStore.getState().getMessages(USER_C);
@@ -515,7 +515,13 @@ async function runTests() {
       });
 
       // Stale USER_C REST response resolves now; must NOT clear USER_C's new unread count
-      resolveFirst({ data: [{ _id: M_C1, senderId: USER_C, receiverId: USER_B, text: "old" }] });
+      resolveFirst({
+        data: {
+          messages: [{ _id: M_C1, senderId: USER_C, receiverId: USER_B, text: "old" }],
+          hasMore: false,
+          nextCursor: null,
+        },
+      });
       await pendingGetC;
 
       assert(

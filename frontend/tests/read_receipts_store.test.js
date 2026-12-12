@@ -206,11 +206,15 @@ async function runTests() {
       const M_OWN = makeMsgId(22);
 
       axiosInstance.get = async () => ({
-        data: [
-          { _id: M_UNDELIVERED, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null },
-          { _id: M_DELIVERED, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: "2026-11-27T10:00:00.000Z", seenAt: null },
-          { _id: M_OWN, senderId: USER_B, receiverId: USER_A, receiptsTracked: true, deliveredAt: null, seenAt: null },
-        ],
+        data: {
+          messages: [
+            { _id: M_UNDELIVERED, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null },
+            { _id: M_DELIVERED, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: "2026-11-27T10:00:00.000Z", seenAt: null },
+            { _id: M_OWN, senderId: USER_B, receiverId: USER_A, receiptsTracked: true, deliveredAt: null, seenAt: null },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
 
       await useChatStore.getState().getMessages(USER_A);
@@ -538,7 +542,11 @@ async function runTests() {
 
       const M_RECONN = makeMsgId(80);
       axiosInstance.get = async () => ({
-        data: [{ _id: M_RECONN, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null }],
+        data: {
+          messages: [{ _id: M_RECONN, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null }],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
 
       await useChatStore.getState().getMessages(USER_A);
@@ -581,7 +589,11 @@ async function runTests() {
       useChatStore.getState().setSelectedUser(null);
 
       resolveGet({
-        data: [{ _id: makeMsgId(81), senderId: USER_A, receiverId: USER_B, deliveredAt: "2026-11-27T10:00:00.000Z" }],
+        data: {
+          messages: [{ _id: makeMsgId(81), senderId: USER_A, receiverId: USER_B, deliveredAt: "2026-11-27T10:00:00.000Z" }],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
       await req;
 
@@ -612,7 +624,11 @@ async function runTests() {
 
       // Older request resolves while newer is still in flight
       resolveOld({
-        data: [{ _id: makeMsgId(82), senderId: USER_A, receiverId: USER_B, text: "stale" }],
+        data: {
+          messages: [{ _id: makeMsgId(82), senderId: USER_A, receiverId: USER_B, text: "stale" }],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
       await oldReq;
 
@@ -626,7 +642,11 @@ async function runTests() {
       );
 
       resolveNew({
-        data: [{ _id: makeMsgId(83), senderId: USER_C, receiverId: USER_B, text: "fresh" }],
+        data: {
+          messages: [{ _id: makeMsgId(83), senderId: USER_C, receiverId: USER_B, text: "fresh" }],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
       await newReq;
 
@@ -654,7 +674,11 @@ async function runTests() {
       useAuthStore.setState({ authUser: { _id: USER_C, fullName: "User C" } });
 
       resolveInFlight({
-        data: [{ _id: makeMsgId(84), senderId: USER_A, receiverId: USER_B, deliveredAt: null }],
+        data: {
+          messages: [{ _id: makeMsgId(84), senderId: USER_A, receiverId: USER_B, deliveredAt: null }],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
       await req;
 
@@ -719,7 +743,11 @@ async function runTests() {
       const M_ACK = makeMsgId(91);
       const M_PEND = makeMsgId(92);
       axiosInstance.get = async () => ({
-        data: [{ _id: M_ACK, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null }],
+        data: {
+          messages: [{ _id: M_ACK, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null }],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
       await useChatStore.getState().getMessages(USER_A);
 
@@ -799,10 +827,14 @@ async function runTests() {
       });
 
       axiosInstance.get = async () => ({
-        data: [
-          { _id: M_LEG_SOCK, senderId: USER_A, receiverId: USER_B, deliveredAt: null, seenAt: null },
-          { _id: M_LEG_REST, senderId: USER_A, receiverId: USER_B, receiptsTracked: false, deliveredAt: null, seenAt: null },
-        ],
+        data: {
+          messages: [
+            { _id: M_LEG_SOCK, senderId: USER_A, receiverId: USER_B, deliveredAt: null, seenAt: null },
+            { _id: M_LEG_REST, senderId: USER_A, receiverId: USER_B, receiptsTracked: false, deliveredAt: null, seenAt: null },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
       await useChatStore.getState().getMessages(USER_A);
 

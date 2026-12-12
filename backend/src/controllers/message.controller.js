@@ -15,10 +15,50 @@ import {
   verifyAndClaimMessageUpload,
 } from "./media.controller.js";
 
+const DEFAULT_MESSAGES_LIMIT = 30;
+const MAX_MESSAGES_LIMIT = 100;
+const SIDEBAR_CONVERSATION_LIMIT = 100;
+const STRICT_ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?)?$/;
+
+function parseLimitParam(rawLimit) {
+  if (rawLimit === undefined) {
+    return { valid: true, value: DEFAULT_MESSAGES_LIMIT };
+  }
+  const str = String(rawLimit).trim();
+  if (!/^\d+$/.test(str)) {
+    return { valid: false, error: "Invalid limit parameter; must be an integer between 1 and 100" };
+  }
+  const parsed = Number.parseInt(str, 10);
+  if (parsed < 1 || parsed > MAX_MESSAGES_LIMIT) {
+    return { valid: false, error: "Invalid limit parameter; must be between 1 and 100" };
+  }
+  return { valid: true, value: parsed };
+}
+
+function parseCursorParam(rawCursor, paramName) {
+  if (rawCursor === undefined) {
+    return { present: false, valid: true };
+  }
+  if (typeof rawCursor !== "string" || !rawCursor.trim()) {
+    return { present: true, valid: false, error: `Invalid ${paramName} cursor parameter` };
+  }
+  const trimmed = rawCursor.trim();
+  if (isValidObjectId(trimmed)) {
+    return { present: true, valid: true, kind: "id", value: trimmed };
+  }
+  if (STRICT_ISO_DATE_REGEX.test(trimmed)) {
+    const parsedDate = new Date(trimmed);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      return { present: true, valid: true, kind: "date", value: parsedDate };
+    }
+  }
+  return { present: true, valid: false, error: `Invalid ${paramName} cursor; must be a message ID or ISO date` };
+}
+
 /**
  * GET /api/messages/users
- * Returns ONLY users with whom the authenticated user has existing message history,
- * sorted by latest message activity descending.
+ * Returns up to SIDEBAR_CONVERSATION_LIMIT most recently active peers with existing
+ * Message history, sorted by latest message activity descending.
  */
 export const getUsersForSidebar = async (req, res, deps = {}) => {
   const { UserModel = User, MessageModel = Message } = deps;
@@ -26,7 +66,8 @@ export const getUsersForSidebar = async (req, res, deps = {}) => {
   try {
     const loggedInUserId = req.user._id;
 
-    // 1. Aggregate latest message per peer where a Message document already exists
+    // 1. Both $match.$or branches are backed by compound indexes on (senderId, receiverId, createdAt)
+    // and (receiverId, senderId, createdAt); final $sort + $limit bounds peer profiles queried.
     const latestMessages = await MessageModel.aggregate([
       {
         $match: {
@@ -49,6 +90,8 @@ export const getUsersForSidebar = async (req, res, deps = {}) => {
           lastMessage: { $first: "$$ROOT" },
         },
       },
+      { $sort: { "lastMessage.createdAt": -1 } },
+      { $limit: SIDEBAR_CONVERSATION_LIMIT },
     ]);
 
     if (!latestMessages || latestMessages.length === 0) {
@@ -161,9 +204,30 @@ export const getMessages = async (req, res, deps = {}) => {
   try {
     const { id: userToChatId } = req.params;
     const myId = req.user._id;
+    const { limit: rawLimit, before: rawBefore, after: rawAfter } = req.query || {};
 
     if (!isValidObjectId(userToChatId) || userToChatId.toString() === myId.toString()) {
       return res.status(400).json({ message: "Invalid conversation user ID" });
+    }
+
+    const limitResult = parseLimitParam(rawLimit);
+    if (!limitResult.valid) {
+      return res.status(400).json({ message: limitResult.error });
+    }
+    const limit = limitResult.value;
+
+    const beforeCursor = parseCursorParam(rawBefore, "before");
+    if (!beforeCursor.valid) {
+      return res.status(400).json({ message: beforeCursor.error });
+    }
+
+    const afterCursor = parseCursorParam(rawAfter, "after");
+    if (!afterCursor.valid) {
+      return res.status(400).json({ message: afterCursor.error });
+    }
+
+    if (beforeCursor.present && afterCursor.present) {
+      return res.status(400).json({ message: "Cannot specify both before and after cursors" });
     }
 
     const access = await canReadConversation(myId, userToChatId, {
@@ -177,18 +241,68 @@ export const getMessages = async (req, res, deps = {}) => {
       });
     }
 
-    let query = MessageModel.find({
-      $or: [
-        { senderId: myId, receiverId: userToChatId },
-        { senderId: userToChatId, receiverId: myId },
-      ],
-    });
-    if (typeof query?.sort === "function") {
-      query = query.sort({ createdAt: 1 });
+    const conversationOr = [
+      { senderId: myId, receiverId: userToChatId },
+      { senderId: userToChatId, receiverId: myId },
+    ];
+
+    const isAfterMode = afterCursor.present;
+    const activeCursor = isAfterMode ? afterCursor : beforeCursor;
+    const filterConditions = [{ $or: conversationOr }];
+
+    if (activeCursor.present) {
+      if (activeCursor.kind === "id") {
+        const cursorDoc = await MessageModel.findOne({
+          _id: activeCursor.value,
+          $or: conversationOr,
+        });
+        if (!cursorDoc) {
+          return res.status(400).json({ message: "Invalid cursor: message not found in conversation" });
+        }
+        const cursorDate = new Date(cursorDoc.createdAt);
+        const op = isAfterMode ? "$gt" : "$lt";
+        filterConditions.push({
+          $or: [
+            { createdAt: { [op]: cursorDate } },
+            { createdAt: cursorDate, _id: { [op]: cursorDoc._id } },
+          ],
+        });
+      } else {
+        const op = isAfterMode ? "$gt" : "$lt";
+        filterConditions.push({ createdAt: { [op]: activeCursor.value } });
+      }
     }
 
-    const messages = await query;
-    return res.status(200).json(messages);
+    const mongoFilter =
+      filterConditions.length === 1 ? filterConditions[0] : { $and: filterConditions };
+    const sortDirection = isAfterMode ? 1 : -1;
+
+    let query = MessageModel.find(mongoFilter);
+    if (typeof query?.sort === "function") {
+      query = query.sort({ createdAt: sortDirection, _id: sortDirection });
+    }
+    if (typeof query?.limit === "function") {
+      query = query.limit(limit + 1);
+    }
+
+    const fetchedDocs = await query;
+    const rawSlice = Array.isArray(fetchedDocs) ? fetchedDocs : [];
+    const hasMore = rawSlice.length > limit;
+    const boundedDocs = hasMore ? rawSlice.slice(0, limit) : rawSlice;
+    const messages = isAfterMode ? boundedDocs : [...boundedDocs].reverse();
+
+    let nextCursor = null;
+    if (hasMore && messages.length > 0) {
+      nextCursor = isAfterMode
+        ? messages[messages.length - 1]._id.toString()
+        : messages[0]._id.toString();
+    }
+
+    return res.status(200).json({
+      messages,
+      hasMore,
+      nextCursor,
+    });
   } catch (error) {
     console.error("Error in getMessages controller:", error.message);
     return res.status(500).json({ message: "Internal server error" });

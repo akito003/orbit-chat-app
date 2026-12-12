@@ -79,6 +79,10 @@ function createInMemoryBackend(initialUsers = []) {
         if (!v.some((branch) => matchCondition(doc, branch))) return false;
         continue;
       }
+      if (k === "$and") {
+        if (!v.every((branch) => matchCondition(doc, branch))) return false;
+        continue;
+      }
       if (v && typeof v === "object" && !Array.isArray(v)) {
         if (v.$ne !== undefined && doc[k]?.toString() === v.$ne?.toString()) return false;
         if (v.$in !== undefined) {
@@ -89,7 +93,14 @@ function createInMemoryBackend(initialUsers = []) {
           const rx = new RegExp(v.$regex, v.$options || "");
           if (!rx.test(doc[k] || "")) return false;
         }
-        if (v.$gt !== undefined && !(new Date(doc[k]) > v.$gt)) return false;
+        if (v.$gt !== undefined) {
+          const cmp = doc[k] instanceof Date || v.$gt instanceof Date ? new Date(doc[k]) > new Date(v.$gt) : doc[k]?.toString() > v.$gt?.toString();
+          if (!cmp) return false;
+        }
+        if (v.$lt !== undefined) {
+          const cmp = doc[k] instanceof Date || v.$lt instanceof Date ? new Date(doc[k]) < new Date(v.$lt) : doc[k]?.toString() < v.$lt?.toString();
+          if (!cmp) return false;
+        }
         continue;
       }
       if (doc[k]?.toString() !== v?.toString()) return false;
@@ -230,12 +241,15 @@ function createInMemoryBackend(initialUsers = []) {
     },
     find: (query) => {
       let sortOrder = 1;
+      let limitNum = null;
       const exec = async () => {
         const list = messages.filter((m) => matchCondition(m, query));
-        return list.sort((a, b) => sortOrder * (new Date(a.createdAt) - new Date(b.createdAt)));
+        const sorted = list.sort((a, b) => sortOrder * (new Date(a.createdAt) - new Date(b.createdAt)));
+        return limitNum ? sorted.slice(0, limitNum) : sorted;
       };
       const chain = {
         sort: (s) => { sortOrder = s.createdAt || 1; return chain; },
+        limit: (n) => { limitNum = n; return chain; },
         then: (res, rej) => exec().then(res, rej),
       };
       return chain;
@@ -604,7 +618,10 @@ async function runTests() {
 
     // Historical conversation readable even though A and B aren't friends
     const histRead = await invokeCtrl(getMessages, { user: baseUsers[0], params: { id: USER_B } }, deps);
-    assert(histRead.status === 200 && histRead.body.length === 1, "Original participants retain historical read access (200)");
+    assert(
+      histRead.status === 200 && histRead.body?.messages?.length === 1 && histRead.body.hasMore === false,
+      "Original participants retain historical read access (200)"
+    );
 
     // Sending NEW message while not friends fails with 403
     const sendBlocked = await invokeCtrl(sendMessage, {
@@ -645,7 +662,10 @@ async function runTests() {
     // Unfriend B -> historical 2 messages remain readable, new message blocked 403, refriending restores messaging
     await invokeCtrl(removeFriend, { user: baseUsers[0], params: { userId: USER_B }, headers: {} }, deps);
     const postUnfriendRead = await invokeCtrl(getMessages, { user: baseUsers[0], params: { id: USER_B } }, deps);
-    assert(postUnfriendRead.status === 200 && postUnfriendRead.body.length === 2, "Messages remain readable after unfriending");
+    assert(
+      postUnfriendRead.status === 200 && postUnfriendRead.body?.messages?.length === 2,
+      "Messages remain readable after unfriending"
+    );
 
     const postUnfriendSend = await invokeCtrl(sendMessage, {
       user: baseUsers[0],

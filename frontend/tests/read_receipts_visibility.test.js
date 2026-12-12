@@ -367,7 +367,11 @@ async function runTests() {
       const M_SOCK = makeMsgId(11);
 
       axiosInstance.get = async () => ({
-        data: [{ _id: M_REST, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null }],
+        data: {
+          messages: [{ _id: M_REST, senderId: USER_A, receiverId: USER_B, receiptsTracked: true, deliveredAt: null, seenAt: null }],
+          hasMore: false,
+          nextCursor: null,
+        },
       });
 
       useChatStore.getState().subscribeToMessages();

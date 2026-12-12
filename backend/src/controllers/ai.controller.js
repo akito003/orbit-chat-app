@@ -1,10 +1,20 @@
 import AiConversation from "../models/aiConversation.model.js";
 import { generateTuesdayReply, isGeminiConfigured } from "../services/gemini.service.js";
 
+export const MAX_STORED_AI_MESSAGES = 100;
+export const AI_CONTEXT_MESSAGES = 20;
+
 /**
  * Send a message to Tuesday and generate an AI response.
  */
-export const chatWithAi = async (req, res) => {
+export const chatWithAi = async (req, res, deps = {}) => {
+  const {
+    AiConversationModel = AiConversation,
+    generateReply = generateTuesdayReply,
+    isConfigured = isGeminiConfigured,
+    now = () => new Date(),
+  } = deps;
+
   try {
     const userId = req.user._id;
     const { message } = req.body;
@@ -17,48 +27,72 @@ export const chatWithAi = async (req, res) => {
       return res.status(400).json({ message: "Message exceeds maximum length of 2000 characters" });
     }
 
-    if (!isGeminiConfigured()) {
+    if (!isConfigured()) {
       return res.status(503).json({
         message: "Gemini API key is not configured. Please add a valid GEMINI_API_KEY in backend/.env to talk with Tuesday.",
         isConfigured: false,
       });
     }
 
-    // Retrieve or initialize conversation for this user
-    let conversation = await AiConversation.findOne({ userId });
-    if (!conversation) {
-      conversation = new AiConversation({ userId, messages: [] });
-    }
+    // Retrieve existing conversation (if any) and slice to context window
+    const existingConversation = await AiConversationModel.findOne({ userId });
+    const existingMessages = Array.isArray(existingConversation?.messages)
+      ? existingConversation.messages
+      : [];
 
-    const previousHistory = conversation.messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
+    const previousHistory = existingMessages
+      .slice(-AI_CONTEXT_MESSAGES)
+      .map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
 
     // Generate reply via Gemini service with automatic fallback
-    const result = await generateTuesdayReply(previousHistory, message.trim());
+    const result = await generateReply(previousHistory, message.trim());
     const replyText = typeof result === "string" ? result : result.reply;
     const modelUsed = typeof result === "object" ? result.modelUsed : "gemini-3.8-flash";
 
     console.log(`[Tuesday AI] Persisting reply for user ${userId} generated via model: ${modelUsed}`);
 
-    // Persist both user prompt and assistant response in a single operation
-    conversation.messages.push({
+    const userEntry = {
       role: "user",
       content: message.trim(),
-      createdAt: new Date(),
-    });
-
-    conversation.messages.push({
+      createdAt: now(),
+    };
+    const assistantEntry = {
       role: "assistant",
       content: replyText,
-      createdAt: new Date(),
-    });
+      createdAt: now(),
+    };
 
-    await conversation.save();
+    let savedMessages;
+    if (typeof AiConversationModel.findOneAndUpdate === "function") {
+      const updated = await AiConversationModel.findOneAndUpdate(
+        { userId },
+        {
+          $push: {
+            messages: {
+              $each: [userEntry, assistantEntry],
+              $slice: -MAX_STORED_AI_MESSAGES,
+            },
+          },
+        },
+        { upsert: true, new: true }
+      );
+      savedMessages = updated.messages;
+    } else {
+      const conversation =
+        existingConversation || new AiConversationModel({ userId, messages: [] });
+      conversation.messages.push(userEntry, assistantEntry);
+      if (conversation.messages.length > MAX_STORED_AI_MESSAGES) {
+        conversation.messages = conversation.messages.slice(-MAX_STORED_AI_MESSAGES);
+      }
+      await conversation.save();
+      savedMessages = conversation.messages;
+    }
 
-    const userMsg = conversation.messages[conversation.messages.length - 2];
-    const assistantMsg = conversation.messages[conversation.messages.length - 1];
+    const userMsg = savedMessages[savedMessages.length - 2];
+    const assistantMsg = savedMessages[savedMessages.length - 1];
 
     res.status(200).json({
       userMessage: userMsg,

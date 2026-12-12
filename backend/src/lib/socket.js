@@ -483,6 +483,97 @@ const typingManager = createTypingManager(io);
 const presenceManager = createPresenceManager(io, userSocketMap);
 const readReceiptManager = createReadReceiptManager(io);
 
+export function createSocketAuthMiddleware({
+  verifyJwt = (token) =>
+    verifyToken(token, {
+      secretKey: process.env.CLERK_SECRET_KEY,
+      jwtKey: process.env.CLERK_JWT_KEY,
+    }),
+  resolveUser = resolveOrCreateMongoUser,
+} = {}) {
+  return async (socket, next) => {
+    try {
+      let token = null;
+
+      // 1. Extract from handshake.auth.token
+      if (socket.handshake?.auth && socket.handshake.auth.token) {
+        token = socket.handshake.auth.token;
+      }
+
+      // 2. Extract from Authorization header
+      if (!token && socket.handshake?.headers?.authorization) {
+        const authHeader = socket.handshake.headers.authorization;
+        if (authHeader.startsWith("Bearer ")) {
+          token = authHeader.slice(7).trim();
+        } else {
+          token = authHeader.trim();
+        }
+      }
+
+      // 3. Extract from Clerk session cookie '__session'
+      if (!token && socket.handshake?.headers?.cookie) {
+        const parsedCookies = cookie.parse(socket.handshake.headers.cookie);
+        token = parsedCookies.__session;
+      }
+
+      if (!token) {
+        const authError = new Error("Authentication error: No token provided");
+        authError.data = { code: "NO_TOKEN" };
+        return next(authError);
+      }
+
+      let clerkUserId = null;
+
+      // Verify token using Clerk
+      try {
+        const verified = await verifyJwt(token);
+        clerkUserId = verified?.sub || verified?.userId;
+      } catch (err) {
+        const isExpired =
+          err?.reason === "token-expired" ||
+          err?.name === "TokenExpiredError" ||
+          /expired/i.test(err?.message || "");
+        const authError = new Error(
+          isExpired
+            ? "Authentication error: Token expired"
+            : "Authentication error: Invalid token"
+        );
+        authError.data = {
+          code: isExpired ? "TOKEN_EXPIRED" : "TOKEN_INVALID",
+        };
+        return next(authError);
+      }
+
+      if (!clerkUserId) {
+        const authError = new Error("Authentication error: Invalid token payload");
+        authError.data = { code: "INVALID_TOKEN_PAYLOAD" };
+        return next(authError);
+      }
+
+      // Resolve Clerk user to existing/new MongoDB User
+      const mongoUser = await resolveUser(clerkUserId);
+      if (!mongoUser) {
+        const authError = new Error("Authentication error: User not found in database");
+        authError.data = { code: "USER_NOT_FOUND" };
+        return next(authError);
+      }
+
+      // Bind verified MongoDB user ID and details to socket
+      socket.userId = mongoUser._id.toString();
+      socket.clerkUserId = clerkUserId;
+      socket.user = mongoUser;
+
+      return next();
+    } catch (error) {
+      const authError = new Error(
+        "Authentication error: " + (error.message || "Unauthorized")
+      );
+      authError.data = { code: "AUTH_ERROR" };
+      return next(authError);
+    }
+  };
+}
+
 /**
  * Socket.io Authentication Middleware
  * Authenticates every socket connection using a verified Clerk session token.
@@ -494,68 +585,7 @@ const readReceiptManager = createReadReceiptManager(io);
  * Resolves Clerk identity to MongoDB user and stores MongoDB _id as socket.userId.
  * Never trusts untrusted client-supplied identity (e.g. query.userId).
  */
-io.use(async (socket, next) => {
-  try {
-    let token = null;
-
-    // 1. Extract from handshake.auth.token
-    if (socket.handshake.auth && socket.handshake.auth.token) {
-      token = socket.handshake.auth.token;
-    }
-
-    // 2. Extract from Authorization header
-    if (!token && socket.handshake.headers.authorization) {
-      const authHeader = socket.handshake.headers.authorization;
-      if (authHeader.startsWith("Bearer ")) {
-        token = authHeader.slice(7).trim();
-      } else {
-        token = authHeader.trim();
-      }
-    }
-
-    // 3. Extract from Clerk session cookie '__session'
-    if (!token && socket.handshake.headers.cookie) {
-      const parsedCookies = cookie.parse(socket.handshake.headers.cookie);
-      token = parsedCookies.__session;
-    }
-
-    if (!token) {
-      return next(new Error("Authentication error: No token provided"));
-    }
-
-    let clerkUserId = null;
-
-    // Verify token using Clerk
-    try {
-      const verified = await verifyToken(token, {
-        secretKey: process.env.CLERK_SECRET_KEY,
-        jwtKey: process.env.CLERK_JWT_KEY,
-      });
-      clerkUserId = verified?.sub || verified?.userId;
-    } catch (err) {
-      return next(new Error("Authentication error: Invalid or expired token"));
-    }
-
-    if (!clerkUserId) {
-      return next(new Error("Authentication error: Invalid token payload"));
-    }
-
-    // Resolve Clerk user to existing/new MongoDB User
-    const mongoUser = await resolveOrCreateMongoUser(clerkUserId);
-    if (!mongoUser) {
-      return next(new Error("Authentication error: User not found in database"));
-    }
-
-    // Bind verified MongoDB user ID and details to socket
-    socket.userId = mongoUser._id.toString();
-    socket.clerkUserId = clerkUserId;
-    socket.user = mongoUser;
-
-    next();
-  } catch (error) {
-    return next(new Error("Authentication error: " + (error.message || "Unauthorized")));
-  }
-});
+io.use(createSocketAuthMiddleware());
 
 /**
  * Returns true if the given user currently has at least one active socket connection.
