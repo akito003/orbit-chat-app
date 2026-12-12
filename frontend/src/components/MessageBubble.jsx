@@ -91,7 +91,9 @@ const MessageBubble = ({ message, isOwn, selectedUser, onRegisterVisibility }) =
                 src={message.image}
                 alt="Attachment"
                 className="max-h-60 w-full object-cover rounded-xl cursor-pointer hover:opacity-95 transition-opacity"
-                onClick={() => window.open(message.image, "_blank")}
+                onClick={() =>
+                  window.open(message.image, "_blank", "noopener,noreferrer")
+                }
               />
             </div>
           )}

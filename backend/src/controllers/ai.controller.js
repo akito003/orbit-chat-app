@@ -100,9 +100,9 @@ export const chatWithAi = async (req, res, deps = {}) => {
       modelUsed,
     });
   } catch (error) {
-    console.error("Error in chatWithAi controller:", error.message);
+    console.error("Error in chatWithAi controller:", error);
     res.status(500).json({
-      message: error.message || "An unexpected error occurred while communicating with Tuesday.",
+      message: "Unable to generate a response right now. Please try again later.",
     });
   }
 };

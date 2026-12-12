@@ -1,5 +1,5 @@
 import User from "../models/user.model.js";
-import Message from "../models/message.model.js";
+import Message, { MAX_MESSAGE_TEXT_LENGTH } from "../models/message.model.js";
 import Friendship from "../models/friendship.model.js";
 import { getReceiverSocketIds, io } from "../lib/socket.js";
 import {
@@ -353,11 +353,23 @@ export const sendMessage = async (req, res, deps = {}) => {
       });
     }
 
+    if (text !== undefined && text !== null && typeof text !== "string") {
+      return res.status(400).json({
+        message: "Message text must be a string.",
+      });
+    }
+
     const trimmedText = typeof text === "string" ? text.trim() : "";
 
     if (!trimmedText && !media) {
       return res.status(400).json({
         message: "Message text or verified media attachment is required.",
+      });
+    }
+
+    if (trimmedText.length > MAX_MESSAGE_TEXT_LENGTH) {
+      return res.status(400).json({
+        message: `Message cannot exceed ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
       });
     }
 

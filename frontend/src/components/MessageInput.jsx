@@ -341,6 +341,7 @@ const MessageInput = () => {
         <div className="flex-1 flex gap-2">
           <input
             type="text"
+            maxLength={isAi ? 2000 : 4000}
             className="w-full bg-zinc-900/90 border border-zinc-800 text-zinc-100 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 placeholder-zinc-500 transition-colors"
             placeholder={isAi ? "Message Tuesday..." : "Type a message..."}
             value={text}

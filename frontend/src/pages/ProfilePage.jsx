@@ -5,6 +5,9 @@ import { Camera, Mail, User, Calendar, ShieldCheck, ArrowLeft, Loader2 } from "l
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 
+const ALLOWED_AVATAR_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+
 const ProfilePage = () => {
   const { authUser, isUpdatingProfile, updateProfile } = useAuthStore();
   const { user: clerkUser } = useUser();
@@ -14,13 +17,13 @@ const ProfilePage = () => {
     const file = e.target.files[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select a valid image file");
+    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+      toast.error("Please select a PNG, JPEG, or WebP image");
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Image size must be less than 5MB");
+    if (file.size > MAX_AVATAR_BYTES) {
+      toast.error("Image size must be less than 2MB");
       return;
     }
 
@@ -86,7 +89,7 @@ const ProfilePage = () => {
                   type="file"
                   id="avatar-upload"
                   className="hidden"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={handleImageUpload}
                   disabled={isUpdatingProfile}
                 />

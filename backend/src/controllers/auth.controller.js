@@ -6,6 +6,42 @@ import cloudinary from "../lib/cloudinary.js";
 
 const STALE_MIGRATION_MS = 30 * 1000;
 const SIGN_IN_TICKET_TTL_SECONDS = 60;
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const AVATAR_DATA_URL_REGEX = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+
+export function validateAvatarDataUrl(profilePic) {
+  if (typeof profilePic !== "string" || !profilePic) {
+    return { valid: false, status: 400, message: "Profile picture is required" };
+  }
+
+  const trimmed = profilePic.trim();
+  const match = trimmed.match(AVATAR_DATA_URL_REGEX);
+  if (!match) {
+    return {
+      valid: false,
+      status: 400,
+      message: "Invalid image format. Only PNG, JPEG, or WebP base64 data URLs are allowed.",
+    };
+  }
+
+  const base64Payload = match[2];
+  if (base64Payload.length % 4 !== 0) {
+    return { valid: false, status: 400, message: "Invalid base64 image payload." };
+  }
+
+  const paddingLength = base64Payload.endsWith("==") ? 2 : base64Payload.endsWith("=") ? 1 : 0;
+  const decodedByteLength = Math.floor((base64Payload.length * 3) / 4) - paddingLength;
+
+  if (decodedByteLength <= 0 || decodedByteLength > MAX_AVATAR_BYTES) {
+    return {
+      valid: false,
+      status: 400,
+      message: "Profile image exceeds the maximum size of 2 MB.",
+    };
+  }
+
+  return { valid: true, value: trimmed, decodedByteLength };
+}
 
 let clerkClientInstance = null;
 
@@ -57,26 +93,29 @@ export const checkAuth = (req, res) => {
 /**
  * Update authenticated user's profile picture via Cloudinary.
  */
-export const updateProfile = async (req, res) => {
-  try {
-    const { profilePic } = req.body;
+export const updateProfile = async (req, res, deps = {}) => {
+  const { UserModel = User, cloudinaryClient = cloudinary } = deps;
 
-    if (!profilePic) {
-      return res.status(400).json({ message: "Profile picture is required" });
+  try {
+    const { profilePic } = req.body || {};
+
+    const validation = validateAvatarDataUrl(profilePic);
+    if (!validation.valid) {
+      return res.status(validation.status).json({ message: validation.message });
     }
 
-    const uploadResponse = await cloudinary.uploader.upload(profilePic);
+    const uploadResponse = await cloudinaryClient.uploader.upload(validation.value);
 
-    const updatedUser = await User.findByIdAndUpdate(
+    const updatedUser = await UserModel.findByIdAndUpdate(
       req.user._id,
       { profilePic: uploadResponse.secure_url },
       { new: true }
     ).select("-password -migratingAt -migrationLockToken");
 
-    res.status(200).json(updatedUser);
+    return res.status(200).json(updatedUser);
   } catch (error) {
     console.error("Error in updateProfile controller:", error.message);
-    res.status(500).json({ message: "Internal server error" });
+    return res.status(500).json({ message: "Internal server error" });
   }
 };
 

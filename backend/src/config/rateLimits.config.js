@@ -1,0 +1,38 @@
+export const RATE_LIMITS = {
+  AI_CHAT_MINUTE: {
+    windowMs: 60 * 1000,
+    max: 10,
+    message: "Too many AI requests. Please wait a minute before trying again.",
+  },
+  AI_CHAT_DAY: {
+    windowMs: 24 * 60 * 60 * 1000,
+    max: 100,
+    message: "Daily AI chat limit reached. Please try again tomorrow.",
+  },
+  MEDIA_SIGNATURE: {
+    windowMs: 60 * 1000,
+    max: 20,
+    message: "Too many media upload requests. Please slow down.",
+  },
+  FRIEND_REQUEST: {
+    windowMs: 60 * 60 * 1000,
+    max: 20,
+    message: "Too many friend requests sent. Please try again later.",
+  },
+  SEND_MESSAGE: {
+    windowMs: 60 * 1000,
+    max: 60,
+    message: "You are sending messages too quickly. Please slow down.",
+  },
+  UPDATE_PROFILE: {
+    windowMs: 10 * 60 * 1000,
+    max: 5,
+    message: "Too many profile updates. Please try again later.",
+  },
+  MIGRATE_LOGIN: {
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    ipMax: 30,
+    message: "Too many login attempts. Please try again later.",
+  },
+};

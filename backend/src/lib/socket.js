@@ -5,6 +5,7 @@ import cookie from "cookie";
 import dotenv from "dotenv";
 import mongoose from "mongoose";
 import { verifyToken } from "@clerk/express";
+import { parseCorsOrigins } from "../config/security.config.js";
 import { resolveOrCreateMongoUser } from "./clerkUser.js";
 import { areUsersFriends, getAcceptedFriendIds } from "./friendship.js";
 import Message from "../models/message.model.js";
@@ -472,7 +473,7 @@ const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
-    origin: ["http://localhost:5173"],
+    origin: parseCorsOrigins(),
     credentials: true,
   },
 });

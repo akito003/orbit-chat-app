@@ -1,12 +1,12 @@
 import { create } from "zustand";
 import { axiosInstance } from "../lib/axios.js";
+import { SOCKET_URL } from "../lib/config.js";
 import toast from "react-hot-toast";
 import { io } from "socket.io-client";
 import { useChatStore } from "./useChatStore.js";
 import { useAiStore } from "./useAiStore.js";
 import { useFriendStore } from "./useFriendStore.js";
 
-const BASE_URL = import.meta.env?.MODE === "development" ? "http://localhost:5001" : "/";
 export const MAX_AUTH_RETRY_ATTEMPTS = 3;
 
 const AUTH_ERROR_CODES = new Set([
@@ -196,7 +196,7 @@ export const useAuthStore = create((set, get) => ({
       socketError: null,
     });
 
-    const socket = ioClient(BASE_URL, {
+    const socket = ioClient(SOCKET_URL, {
       autoConnect: false,
       reconnection: true,
       withCredentials: true,

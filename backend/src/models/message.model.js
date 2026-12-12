@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+export const MAX_MESSAGE_TEXT_LENGTH = 4000;
+
 const messageSchema = new mongoose.Schema(
   {
     senderId: {
@@ -14,6 +16,7 @@ const messageSchema = new mongoose.Schema(
     },
     text: {
       type: String,
+      maxlength: [MAX_MESSAGE_TEXT_LENGTH, "Message cannot exceed 4000 characters"],
     },
     image: {
       type: String,
