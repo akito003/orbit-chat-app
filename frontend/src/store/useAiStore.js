@@ -26,15 +26,6 @@ export const useAiStore = create((set, get) => ({
     }
   },
 
-  checkAiStatus: async () => {
-    try {
-      const res = await axiosInstance.get("/ai/status");
-      set({ isConfigured: res.data.isConfigured });
-    } catch (error) {
-      console.error("Error checking AI status:", error);
-    }
-  },
-
   sendAiMessage: async (text) => {
     const { aiMessages } = get();
     if (!text || !text.trim()) return;

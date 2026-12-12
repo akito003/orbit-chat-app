@@ -519,24 +519,37 @@ async function runTests() {
       { _id: "m21", email: "lock@pulse.chat", fullName: "Lock User", password: legacyHash, clerkId: null, migratingAt: null, migrationLockToken: null },
     ]);
     let t = 1700000000000;
+    let signalReqAEntered = null;
+    const reqAEntered = new Promise((resolve) => {
+      signalReqAEntered = resolve;
+    });
     let releaseRequestA = null;
     const reqAStarted = new Promise((resolve) => {
       releaseRequestA = resolve;
     });
 
-    let reqANotified = false;
+    let signalReqBEntered = null;
+    const reqBEntered = new Promise((resolve) => {
+      signalReqBEntered = resolve;
+    });
+    let releaseRequestB = null;
+    const reqBAllowedToFinish = new Promise((resolve) => {
+      releaseRequestB = resolve;
+    });
+
     const clerkClientA = createMockClerkClient({
       onCreateUser: async () => {
         // Signal that Request A holds lockToken_A, then hang until after Request B reclaims
-        reqANotified = true;
+        signalReqAEntered();
         await reqAStarted;
         throw new Error("Request A stalled and failed");
       },
     });
     const clerkClientB = createMockClerkClient({
       onCreateUser: async (params) => {
-        // Hold Request B mid-flight so we can verify Request A's finally does not clear Request B's lock
-        await new Promise((r) => setTimeout(r, 30));
+        // Signal that Request B has reclaimed the lock, then hold until Request A finishes cleanup
+        signalReqBEntered();
+        await reqBAllowedToFinish;
         return { id: "user_clerk_B", ...params, passwordEnabled: true };
       },
     });
@@ -548,8 +561,8 @@ async function runTests() {
       { UserModel, clerkClient: clerkClientA, now: () => t, generateLockToken: () => "token_A" }
     );
 
-    // Wait until Request A enters Clerk call
-    while (!reqANotified) await new Promise((r) => setTimeout(r, 5));
+    // Wait deterministically until Request A enters Clerk call (after bcrypt.compare + lock)
+    await reqAEntered;
     assert(UserModel._users[0].migrationLockToken === "token_A", "Request A acquired token_A");
 
     // Advance past 30s stale window so Request B reclaims lock with token_B
@@ -559,10 +572,10 @@ async function runTests() {
       resB,
       { UserModel, clerkClient: clerkClientB, now: () => t + 35_000, generateLockToken: () => "token_B" }
     );
-    await new Promise((r) => setTimeout(r, 10));
+    await reqBEntered;
     assert(UserModel._users[0].migrationLockToken === "token_B", "Request B reclaimed lock with token_B");
 
-    // Now let Request A fail and run its finally block while Request B is still active
+    // Now let Request A fail and run its finally block while Request B is deterministically paused mid-flight
     releaseRequestA();
     await promiseA;
     assert(
@@ -570,6 +583,7 @@ async function runTests() {
       "Request A finally block did NOT clear Request B's reclaimed lock"
     );
 
+    releaseRequestB();
     await promiseB;
     assert(resB.statusCode === 200, "Request B completed migration cleanly");
     assert(UserModel._users[0].migrationLockToken === null && UserModel._users[0].migratingAt === null, "Request B cleared both lock fields on completion");

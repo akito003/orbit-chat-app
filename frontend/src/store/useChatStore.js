@@ -1218,20 +1218,6 @@ export const useChatStore = create((set, get) => ({
     get().clearTypingState();
   },
 
-  searchUsers: async (query) => {
-    if (!query || !query.trim()) return [];
-    try {
-      const res = await axiosInstance.get("/messages/search", {
-        params: { query: query.trim() },
-      });
-      return res.data;
-    } catch (error) {
-      console.error("Error searching users:", error);
-      toast.error(error.response?.data?.message || "Failed to search users");
-      return [];
-    }
-  },
-
   startConversationWithUser: (user) => {
     if (!user || !user._id) return;
     get().setSelectedUser(user);

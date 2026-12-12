@@ -1,6 +1,6 @@
 import http from "http";
+import crypto from "crypto";
 import express from "express";
-import jwt from "jsonwebtoken";
 import { Server } from "socket.io";
 import cookie from "cookie";
 import { io as Client } from "../../frontend/node_modules/socket.io-client/build/esm/index.js";
@@ -8,9 +8,36 @@ import { io as Client } from "../../frontend/node_modules/socket.io-client/build
 const JWT_SECRET = process.env.JWT_SECRET || "test_jwt_secret_key_12345";
 process.env.JWT_SECRET = JWT_SECRET;
 
+function verifyTestJwt(token, secret) {
+  const parts = typeof token === "string" ? token.split(".") : [];
+  if (parts.length !== 3) {
+    throw new Error("jwt malformed");
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const expectedSig = crypto
+    .createHmac("sha256", secret)
+    .update(`${headerB64}.${payloadB64}`)
+    .digest("base64url");
+  if (sigB64 !== expectedSig) {
+    throw new Error("invalid signature");
+  }
+  const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+  if (payload.exp && Math.floor(Date.now() / 1000) >= payload.exp) {
+    throw new Error("jwt expired");
+  }
+  return payload;
+}
+
 // Helper to generate test JWT
-function createTestToken(userId, expiresIn = "1h") {
-  return jwt.sign({ userId }, JWT_SECRET, { expiresIn });
+function createTestToken(userId, expiresInSeconds = 3600) {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const exp = Math.floor(Date.now() / 1000) + (typeof expiresInSeconds === "number" ? expiresInSeconds : 3600);
+  const payload = Buffer.from(JSON.stringify({ userId, exp })).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest("base64url");
+  return `${header}.${payload}.${sig}`;
 }
 
 // Setup a dedicated test server using the exact same logic as backend/src/lib/socket.js
@@ -50,7 +77,7 @@ function createTestServer() {
         return next(new Error("Authentication error: No token provided"));
       }
 
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = verifyTestJwt(token, JWT_SECRET);
       if (!decoded || !decoded.userId) {
         return next(new Error("Authentication error: Invalid token"));
       }

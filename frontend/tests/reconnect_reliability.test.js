@@ -1,4 +1,3 @@
-/* global process */
 /**
  * Automated Verification Suite for Socket.IO Reconnect Reliability:
  * - Dynamic auth callback fetching fresh Clerk token on connect and reconnect

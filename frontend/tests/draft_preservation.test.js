@@ -68,7 +68,7 @@ function createSimulatedMessageInput(store) {
         text = "";
         imagePreview = null;
         fileInputVal = "";
-      } catch (error) {
+      } catch {
         // Draft preserved on error
       } finally {
         isSending = false;

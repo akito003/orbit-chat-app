@@ -120,18 +120,6 @@ export const updateProfile = async (req, res, deps = {}) => {
 };
 
 /**
- * Logout handler (session termination is managed by Clerk client SDK).
- */
-export const logout = (req, res) => {
-  try {
-    res.status(200).json({ message: "Logged out successfully" });
-  } catch (error) {
-    console.error("Error in logout controller:", error.message);
-    res.status(500).json({ message: "Internal server error" });
-  }
-};
-
-/**
  * Gradual bcrypt-to-Clerk migration endpoint.
  * Verifies legacy bcrypt password, provisions or securely links Clerk user,
  * removes legacy password hash from MongoDB, and issues a short-lived

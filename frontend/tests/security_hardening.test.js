@@ -1,4 +1,3 @@
-/* global process */
 /**
  * Automated Verification Suite for Frontend Security & Deployment Hardening:
  * - Shared VITE_API_BASE_URL / relative "/api" production & localhost dev fallback config

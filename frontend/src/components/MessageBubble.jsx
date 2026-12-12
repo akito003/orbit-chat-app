@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { formatMessageTime } from "../lib/utils.js";
 import { getReceiptStatus } from "../lib/receiptStatus.js";
 import { Check, CheckCheck, Sparkles } from "lucide-react";

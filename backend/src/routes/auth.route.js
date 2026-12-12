@@ -1,6 +1,5 @@
 import express from "express";
 import {
-  logout,
   updateProfile,
   checkAuth,
   migrateLegacyLogin,
@@ -25,7 +24,6 @@ router.put(
   updateProfileJsonParser,
   updateProfile
 );
-router.post("/logout", protectRoute, logout);
 router.post("/migrate-login", migrateRateLimiter, migrateLegacyLogin);
 
 export default router;

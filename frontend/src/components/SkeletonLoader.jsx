@@ -1,5 +1,3 @@
-import React from "react";
-
 export const SidebarSkeleton = () => {
   const skeletonContacts = Array(7).fill(null);
 

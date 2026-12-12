@@ -567,7 +567,7 @@ async function runTests() {
 
     // 17. Reconnect listener registered once and cleaned up
     {
-      const { socket, env, controller } = setup(USER_B, { _id: USER_A });
+      const { socket, controller } = setup(USER_B, { _id: USER_A });
       controller.setConversation(USER_A);
       assert(
         (socket.listeners.get("connect") || []).length === 1,

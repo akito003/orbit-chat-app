@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { useAuth, AuthenticateWithRedirectCallback } from "@clerk/react";
@@ -48,7 +48,7 @@ function App() {
         clearAuth();
       }
     }
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, syncAuthUser, clearAuth]);
 
   // Load initial friendship lists when authenticated user profile is ready
   useEffect(() => {

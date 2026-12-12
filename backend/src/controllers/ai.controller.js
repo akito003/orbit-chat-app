@@ -142,6 +142,7 @@ export const clearAiHistory = async (req, res) => {
 };
 
 /**
+ * @deprecated Diagnostic endpoint currently unused by frontend after checkAiStatus removal; safe for manual/health diagnostics.
  * Check if Gemini is configured on the backend, returning current model architecture.
  */
 export const getAiStatus = (req, res) => {

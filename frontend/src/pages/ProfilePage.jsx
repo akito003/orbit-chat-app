@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useUser } from "@clerk/react";
 import { Camera, Mail, User, Calendar, ShieldCheck, ArrowLeft, Loader2 } from "lucide-react";

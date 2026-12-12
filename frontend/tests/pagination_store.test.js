@@ -1,4 +1,3 @@
-/* global process */
 /**
  * Automated Verification Suite for Frontend Message Pagination, Reconnect Backfill,
  * Bounded processedMessageIds Set, and ChatContainer Scroll Preservation.

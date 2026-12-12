@@ -1,4 +1,3 @@
-import React from "react";
 import { MessageSquareCode, ShieldCheck, Sparkles, Zap } from "lucide-react";
 
 const AuthImagePanel = ({ title, subtitle }) => {

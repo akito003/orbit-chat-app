@@ -149,6 +149,7 @@ export const getUsersForSidebar = async (req, res, deps = {}) => {
 };
 
 /**
+ * @deprecated Kept for backwards compatibility and friend-system test coverage; prefer GET /api/friends/discover.
  * GET /api/messages/search?query=<search>
  * Searches only among accepted friends (use GET /api/friends/discover to discover people).
  */

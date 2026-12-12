@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChatStore } from "../store/useChatStore.js";
 import { useAiStore } from "../store/useAiStore.js";
 import { useAuthStore } from "../store/useAuthStore.js";
@@ -44,8 +44,8 @@ const MessageInput = () => {
     : null;
   const typingControllerRef = useRef(null);
 
-  if (!typingControllerRef.current) {
-    typingControllerRef.current = createTypingController({
+  useEffect(() => {
+    const controller = createTypingController({
       emitStart: (receiverId) => {
         const socket = useAuthStore.getState().socket;
         if (socket?.connected) {
@@ -59,7 +59,13 @@ const MessageInput = () => {
         }
       },
     });
-  }
+    typingControllerRef.current = controller;
+
+    return () => {
+      controller.destroy();
+      typingControllerRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     typingControllerRef.current?.setConversation({
@@ -67,12 +73,6 @@ const MessageInput = () => {
       isAi: Boolean(isAi || !isFriend),
     });
   }, [selectedUser?._id, isAi, isFriend]);
-
-  useEffect(() => {
-    return () => {
-      typingControllerRef.current?.destroy();
-    };
-  }, []);
 
   useEffect(() => {
     return () => {
