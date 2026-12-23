@@ -9,7 +9,7 @@ export const CALL_INVITE_RATE_LIMIT = 10;
 export const CALL_INVITE_WINDOW_MS = 60 * 1000;
 export const MAX_CALL_SIGNAL_BYTES = 16 * 1024;
 const MAX_RECORDED_CALL_IDS = 5000;
-const ALLOWED_CALL_MODES = new Set(["audio"]);
+const ALLOWED_CALL_MODES = new Set(["audio", "video"]);
 
 function isValidObjectId(id) {
   return (
@@ -237,7 +237,7 @@ export function createCallManager(
     const { toUserId, mode } = payload;
 
     if (!ALLOWED_CALL_MODES.has(mode)) {
-      emitCallError(socket, "INVALID_MODE", "Only audio calls are currently supported");
+      emitCallError(socket, "INVALID_MODE", "Only audio and video calls are supported");
       return;
     }
 
@@ -299,7 +299,7 @@ export function createCallManager(
       callId,
       callerId,
       calleeId,
-      mode: "audio",
+      mode,
       status: "ringing",
       createdAt: now(),
       acceptedAt: null,
@@ -316,7 +316,7 @@ export function createCallManager(
 
     ioServer.to(calleeId).emit("call:incoming", {
       callId,
-      mode: "audio",
+      mode,
       from,
     });
     socket.emit("call:ringing", { callId });

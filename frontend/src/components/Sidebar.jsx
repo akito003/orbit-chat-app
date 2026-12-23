@@ -17,6 +17,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import NewChatModal from "./NewChatModal.jsx";
@@ -31,7 +32,12 @@ function renderLastMessagePreview(lastMsg, emptyLabel, authUserId = null) {
   }
   const callPreview = getCallSidebarPreview(lastMsg, { authUserId });
   if (callPreview) {
-    const CallIcon = callPreview.isMissed ? PhoneMissed : Phone;
+    const CallIcon =
+      callPreview.mode === "video"
+        ? Video
+        : callPreview.isMissed
+        ? PhoneMissed
+        : Phone;
     return (
       <span
         className={`inline-flex items-center gap-1 ${

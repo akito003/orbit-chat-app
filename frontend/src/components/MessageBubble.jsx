@@ -12,6 +12,8 @@ import {
   PhoneMissed,
   PhoneOff,
   Sparkles,
+  Video,
+  VideoOff,
 } from "lucide-react";
 
 const RECEIPT_META = {
@@ -36,6 +38,8 @@ const CALL_ICON_MAP = {
   phone: Phone,
   missed: PhoneMissed,
   off: PhoneOff,
+  video: Video,
+  video_off: VideoOff,
 };
 
 const CALL_TONE_CLASSES = {
@@ -49,8 +53,9 @@ const CallMessageBubble = ({ message, isOwn, selectedUser }) => {
   const friends = useFriendStore((s) => s.friends);
   const callStatus = useCallStore((s) => s.status);
   const startVoiceCall = useCallStore((s) => s.startVoiceCall);
+  const startVideoCall = useCallStore((s) => s.startVideoCall);
 
-  const { label, icon, tone } = getCallMessageDisplay(message, { isOwn });
+  const { label, icon, tone, mode } = getCallMessageDisplay(message, { isOwn });
   const Icon = CALL_ICON_MAP[icon] || Phone;
   const isAi = Boolean(selectedUser?.isAi);
   const isFriend = !isAi && friends.some((f) => f._id === selectedUser?._id);
@@ -59,6 +64,13 @@ const CallMessageBubble = ({ message, isOwn, selectedUser }) => {
     isFriend &&
     isOnline &&
     (callStatus === CALL_STATES.IDLE || callStatus === CALL_STATES.ENDED);
+  const handleCallBack = () => {
+    if (mode === "video") {
+      startVideoCall(selectedUser);
+    } else {
+      startVoiceCall(selectedUser);
+    }
+  };
 
   return (
     <div className="flex justify-center my-3" data-message-type="call">
@@ -88,8 +100,9 @@ const CallMessageBubble = ({ message, isOwn, selectedUser }) => {
           <button
             type="button"
             disabled={!canCallBack}
-            onClick={() => startVoiceCall(selectedUser)}
+            onClick={handleCallBack}
             aria-label="Call back"
+            data-call-mode={mode}
             title={
               !isFriend
                 ? "Connect as friends to call"

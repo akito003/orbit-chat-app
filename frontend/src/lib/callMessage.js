@@ -1,9 +1,13 @@
 /**
- * Shared helpers for rendering and categorizing voice call history messages.
+ * Shared helpers for rendering and categorizing voice and video call history messages.
  */
 
 export function isCallMessage(message) {
   return Boolean(message && message.type === "call");
+}
+
+export function getCallMode(message) {
+  return message?.call?.mode === "video" ? "video" : "audio";
 }
 
 export function formatCallDurationCompact(durationSeconds) {
@@ -26,36 +30,61 @@ export function isUnreadEligibleMessage(message) {
  * `isOwn === true` means the viewer is the caller (senderId).
  */
 export function getCallMessageDisplay(message, { isOwn = false } = {}) {
+  const mode = getCallMode(message);
+  const isVideo = mode === "video";
   const status = message?.call?.status || "completed";
   const durationSeconds = Math.max(0, Math.floor(Number(message?.call?.durationSeconds) || 0));
+  const baseLabel = isVideo ? "Video call" : "Voice call";
 
   if (status === "missed") {
     return isOwn
-      ? { label: "No answer", icon: "missed", tone: "missed" }
-      : { label: "Missed voice call", icon: "missed", tone: "missed" };
+      ? {
+          label: "No answer",
+          icon: isVideo ? "video_off" : "missed",
+          tone: "missed",
+          mode,
+        }
+      : {
+          label: isVideo ? "Missed video call" : "Missed voice call",
+          icon: isVideo ? "video_off" : "missed",
+          tone: "missed",
+          mode,
+        };
   }
 
   if (status === "cancelled") {
     return isOwn
-      ? { label: "Cancelled call", icon: "off", tone: "muted" }
-      : { label: "Missed voice call", icon: "missed", tone: "missed" };
+      ? {
+          label: "Cancelled call",
+          icon: isVideo ? "video_off" : "off",
+          tone: "muted",
+          mode,
+        }
+      : {
+          label: isVideo ? "Missed video call" : "Missed voice call",
+          icon: isVideo ? "video_off" : "missed",
+          tone: "missed",
+          mode,
+        };
   }
 
   if (status === "rejected") {
     return {
-      label: "Declined voice call",
-      icon: "off",
+      label: isVideo ? "Declined video call" : "Declined voice call",
+      icon: isVideo ? "video_off" : "off",
       tone: isOwn ? "missed" : "muted",
+      mode,
     };
   }
 
   return {
     label:
       durationSeconds > 0
-        ? `Voice call ${formatCallDurationCompact(durationSeconds)}`
-        : "Voice call",
-    icon: "phone",
+        ? `${baseLabel} ${formatCallDurationCompact(durationSeconds)}`
+        : baseLabel,
+    icon: isVideo ? "video" : "phone",
     tone: "default",
+    mode,
   };
 }
 
@@ -64,12 +93,22 @@ export function getCallMessageDisplay(message, { isOwn = false } = {}) {
  */
 export function getCallSidebarPreview(lastMsg, { authUserId = null } = {}) {
   if (!isCallMessage(lastMsg)) return null;
+  const mode = getCallMode(lastMsg);
+  const isVideo = mode === "video";
   const status = lastMsg.call?.status || "completed";
   const isOwn = Boolean(authUserId && lastMsg.senderId === authUserId);
 
   if (status === "missed" || (status === "cancelled" && !isOwn)) {
-    return { label: "Missed voice call", isMissed: true };
+    return {
+      label: isVideo ? "Missed video call" : "Missed voice call",
+      isMissed: true,
+      mode,
+    };
   }
 
-  return { label: "Voice call", isMissed: false };
+  return {
+    label: isVideo ? "Video call" : "Voice call",
+    isMissed: false,
+    mode,
+  };
 }

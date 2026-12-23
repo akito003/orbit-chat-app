@@ -31,6 +31,10 @@ const INITIAL_CALL_STATE = {
   peer: null,
   mode: "audio",
   isMuted: false,
+  isCameraOn: false,
+  remoteCameraOn: false,
+  hasMultipleCameras: false,
+  facingMode: "user",
   durationSeconds: 0,
   audioPlaybackBlocked: false,
   endedReason: null,
@@ -163,6 +167,10 @@ export const useCallStore = create((set, get) => {
       endedReason: reason || null,
       error: error || null,
       isMuted: false,
+      isCameraOn: false,
+      remoteCameraOn: false,
+      hasMultipleCameras: false,
+      facingMode: "user",
     });
     scheduleEndedReset();
   }
@@ -198,7 +206,71 @@ export const useCallStore = create((set, get) => {
         if (callId && current.callId !== callId) return;
         set({ audioPlaybackBlocked: Boolean(state?.blocked) });
       },
+      onCameraFallback: (callId, message) => {
+        const current = get();
+        if (current.callId !== callId) return;
+        set({ isCameraOn: false });
+        notifyInfo(message || "Camera is unavailable — continuing with voice only.");
+      },
+      onMediaCapabilities: (callId, caps) => {
+        const current = get();
+        if (current.callId !== callId) return;
+        set({
+          hasMultipleCameras: Boolean(caps?.hasMultipleCameras),
+          ...(typeof caps?.cameraOn === "boolean" ? { isCameraOn: caps.cameraOn } : {}),
+          ...(caps?.facingMode ? { facingMode: caps.facingMode } : {}),
+        });
+      },
+      onRemoteMediaState: (callId, state) => {
+        const current = get();
+        if (current.callId !== callId) return;
+        if (typeof state?.cameraOn === "boolean") {
+          set({ remoteCameraOn: state.cameraOn });
+        }
+      },
     };
+  }
+
+  function startCall(peer, mode = "audio") {
+    const current = get();
+    if (!canTransition(current.status, CALL_STATES.OUTGOING_RINGING)) {
+      return false;
+    }
+
+    const cleanPeer = sanitizePeer(peer);
+    if (!cleanPeer) return false;
+
+    const { authUser, socket } = useAuthStore.getState();
+    if (!authUser?._id || !socket?.connected) {
+      notify("Unable to place call while disconnected.");
+      return false;
+    }
+
+    const normalizedMode = mode === "video" ? "video" : "audio";
+    clearEndedResetTimer();
+    clearDurationTimer();
+    ringtonePlayer.stop();
+    callActionSeq += 1;
+
+    set({
+      status: CALL_STATES.OUTGOING_RINGING,
+      callId: null,
+      role: "caller",
+      peer: cleanPeer,
+      mode: normalizedMode,
+      isMuted: false,
+      isCameraOn: normalizedMode === "video",
+      remoteCameraOn: normalizedMode === "video",
+      hasMultipleCameras: false,
+      facingMode: "user",
+      durationSeconds: 0,
+      audioPlaybackBlocked: false,
+      endedReason: null,
+      error: null,
+    });
+
+    socket.emit("call:invite", { toUserId: cleanPeer._id, mode: normalizedMode });
+    return true;
   }
 
   return {
@@ -216,6 +288,14 @@ export const useCallStore = create((set, get) => {
       webrtcManager.registerAudioElement(el);
     },
 
+    registerRemoteVideoElement: (el) => {
+      webrtcManager.registerRemoteVideoElement?.(el);
+    },
+
+    registerLocalVideoElement: (el) => {
+      webrtcManager.registerLocalVideoElement?.(el);
+    },
+
     enableRemoteAudio: async () => {
       try {
         await ringtonePlayer.resume?.();
@@ -229,44 +309,11 @@ export const useCallStore = create((set, get) => {
       return res;
     },
 
-    startVoiceCall: (peer) => {
-      const current = get();
-      if (!canTransition(current.status, CALL_STATES.OUTGOING_RINGING)) {
-        return false;
-      }
+    startVoiceCall: (peer) => startCall(peer, "audio"),
 
-      const cleanPeer = sanitizePeer(peer);
-      if (!cleanPeer) return false;
+    startVideoCall: (peer) => startCall(peer, "video"),
 
-      const { authUser, socket } = useAuthStore.getState();
-      if (!authUser?._id || !socket?.connected) {
-        notify("Unable to place call while disconnected.");
-        return false;
-      }
-
-      clearEndedResetTimer();
-      clearDurationTimer();
-      ringtonePlayer.stop();
-      callActionSeq += 1;
-
-      set({
-        status: CALL_STATES.OUTGOING_RINGING,
-        callId: null,
-        role: "caller",
-        peer: cleanPeer,
-        mode: "audio",
-        isMuted: false,
-        durationSeconds: 0,
-        audioPlaybackBlocked: false,
-        endedReason: null,
-        error: null,
-      });
-
-      socket.emit("call:invite", { toUserId: cleanPeer._id, mode: "audio" });
-      return true;
-    },
-
-    acceptCall: async () => {
+    acceptCall: async ({ withCamera = true } = {}) => {
       const current = get();
       if (
         current.status !== CALL_STATES.INCOMING_RINGING ||
@@ -277,11 +324,21 @@ export const useCallStore = create((set, get) => {
       }
 
       const callId = current.callId;
+      const callMode = current.mode === "video" ? "video" : "audio";
+      const startWithCamera = callMode === "video" && Boolean(withCamera);
       const mySeq = ++callActionSeq;
       ringtonePlayer.stop();
-      set({ status: CALL_STATES.CONNECTING, error: null });
+      set({
+        status: CALL_STATES.CONNECTING,
+        isCameraOn: startWithCamera,
+        error: null,
+      });
 
-      const result = await webrtcManager.startCalleeSession(callId, makeWebRtcCallbacks());
+      const result = await webrtcManager.startCalleeSession(
+        callId,
+        makeWebRtcCallbacks(),
+        { mode: callMode, startWithCamera }
+      );
       if (mySeq !== callActionSeq || get().callId !== callId) {
         return false;
       }
@@ -373,6 +430,51 @@ export const useCallStore = create((set, get) => {
       return nextMuted;
     },
 
+    toggleCamera: async () => {
+      const current = get();
+      if (
+        current.mode !== "video" ||
+        (current.status !== CALL_STATES.CONNECTING &&
+          current.status !== CALL_STATES.ACTIVE)
+      ) {
+        return current.isCameraOn;
+      }
+      const targetCallId = current.callId;
+      const res = await webrtcManager.setCameraEnabled?.(!current.isCameraOn);
+      if (get().callId !== targetCallId || res?.aborted) {
+        return get().isCameraOn;
+      }
+      if (res?.ok) {
+        set({ isCameraOn: Boolean(res.cameraOn) });
+        return Boolean(res.cameraOn);
+      }
+      if (res?.message) {
+        notifyInfo(res.message);
+      }
+      return get().isCameraOn;
+    },
+
+    flipCamera: async () => {
+      const current = get();
+      if (
+        current.mode !== "video" ||
+        !current.hasMultipleCameras ||
+        (current.status !== CALL_STATES.CONNECTING &&
+          current.status !== CALL_STATES.ACTIVE)
+      ) {
+        return current.facingMode;
+      }
+      const res = await webrtcManager.flipCamera?.();
+      if (res?.ok && res.facingMode) {
+        set({ facingMode: res.facingMode });
+        return res.facingMode;
+      }
+      if (res?.message) {
+        notifyInfo(res.message);
+      }
+      return current.facingMode;
+    },
+
     handleCallRinging: (payload) => {
       const current = get();
       if (
@@ -395,7 +497,7 @@ export const useCallStore = create((set, get) => {
         !payload ||
         typeof payload.callId !== "string" ||
         !payload.callId ||
-        payload.mode !== "audio" ||
+        (payload.mode !== "audio" && payload.mode !== "video") ||
         !payload.from?._id
       ) {
         return;
@@ -410,8 +512,12 @@ export const useCallStore = create((set, get) => {
         callId: payload.callId,
         role: "callee",
         peer: sanitizePeer(payload.from),
-        mode: "audio",
+        mode: payload.mode,
         isMuted: false,
+        isCameraOn: payload.mode === "video",
+        remoteCameraOn: payload.mode === "video",
+        hasMultipleCameras: false,
+        facingMode: "user",
         durationSeconds: 0,
         audioPlaybackBlocked: false,
         endedReason: null,
@@ -444,10 +550,15 @@ export const useCallStore = create((set, get) => {
       }
 
       const callId = current.callId;
+      const callMode = current.mode === "video" ? "video" : "audio";
       const mySeq = ++callActionSeq;
       set({ status: CALL_STATES.CONNECTING, error: null });
 
-      const result = await webrtcManager.startCallerSession(callId, makeWebRtcCallbacks());
+      const result = await webrtcManager.startCallerSession(
+        callId,
+        makeWebRtcCallbacks(),
+        { mode: callMode, startWithCamera: callMode === "video" }
+      );
       if (mySeq !== callActionSeq || get().callId !== callId) {
         return;
       }

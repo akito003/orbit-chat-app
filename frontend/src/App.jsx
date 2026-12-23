@@ -5,7 +5,7 @@ import { useAuth, AuthenticateWithRedirectCallback } from "@clerk/react";
 import { useAuthStore } from "./store/useAuthStore.js";
 import { useChatStore } from "./store/useChatStore.js";
 import { useFriendStore } from "./store/useFriendStore.js";
-import { useCallStore } from "./store/useCallStore.js";
+import { CALL_STATES, useCallStore } from "./store/useCallStore.js";
 import { setAuthTokenGetter } from "./lib/axios.js";
 import Navbar from "./components/Navbar.jsx";
 import IncomingCallModal from "./components/IncomingCallModal.jsx";
@@ -37,6 +37,10 @@ function App() {
     subscribeToCallEvents,
     unsubscribeFromCallEvents,
     registerAudioElement,
+    registerRemoteVideoElement,
+    status: callStatus,
+    mode: callMode,
+    remoteCameraOn,
   } = useCallStore();
   const remoteAudioRef = useCallback(
     (el) => {
@@ -44,6 +48,16 @@ function App() {
     },
     [registerAudioElement]
   );
+  const remoteVideoRef = useCallback(
+    (el) => {
+      registerRemoteVideoElement(el);
+    },
+    [registerRemoteVideoElement]
+  );
+  const showRemoteVideo =
+    callMode === "video" &&
+    remoteCameraOn &&
+    (callStatus === CALL_STATES.CONNECTING || callStatus === CALL_STATES.ACTIVE);
 
   // Wire Clerk token getter into Axios and Zustand
   useEffect(() => {
@@ -150,6 +164,19 @@ function App() {
           />
         </div>
       )}
+
+      <video
+        ref={remoteVideoRef}
+        autoPlay
+        playsInline
+        muted
+        aria-hidden={!showRemoteVideo}
+        className={
+          showRemoteVideo
+            ? "fixed inset-0 z-40 w-full h-full object-cover bg-zinc-950"
+            : "hidden"
+        }
+      />
 
       <audio
         ref={remoteAudioRef}

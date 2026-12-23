@@ -184,11 +184,11 @@ async function runTests() {
       );
 
       const modeErrPromise = onceEvent(clientA, "call:error");
-      clientA.emit("call:invite", { toUserId: USER_B, mode: "video" });
+      clientA.emit("call:invite", { toUserId: USER_B, mode: "screenshare" });
       const modeErr = await modeErrPromise;
       assert(
         modeErr.code === "INVALID_MODE",
-        "Non-audio mode ('video') is rejected cleanly with call:error"
+        "Unsupported mode ('screenshare') is rejected cleanly with call:error"
       );
 
       const badPayloadPromise = onceEvent(clientA, "call:error");
@@ -383,6 +383,31 @@ async function runTests() {
           callManager._state.activeCalls.size === 0 &&
           callManager._state.userActiveCall.size === 0,
         "call:cancel while ringing emits call:cancelled to callee and cleans up state"
+      );
+
+      // Video call invite happy path -> call:incoming carries mode: "video"
+      const incVideoB = onceEvent(clientB1, "call:incoming");
+      const ringVideoA = onceEvent(clientA, "call:ringing");
+      clientA.emit("call:invite", { toUserId: USER_B, mode: "video" });
+      const [videoIncoming, videoRing] = await Promise.all([incVideoB, ringVideoA]);
+      assert(
+        videoIncoming.callId === videoRing.callId &&
+          videoIncoming.mode === "video" &&
+          callManager._state.activeCalls.get(videoRing.callId)?.mode === "video",
+        "Video call:invite stores mode='video' and emits call:incoming with mode='video'"
+      );
+      const videoAccA = onceEvent(clientA, "call:accepted");
+      clientB1.emit("call:accept", { callId: videoRing.callId });
+      await videoAccA;
+      const videoEndedB = onceEvent(clientB1, "call:ended");
+      clientA.emit("call:end", { callId: videoRing.callId });
+      const videoEndPayload = await videoEndedB;
+      assert(
+        videoEndPayload.callId === videoRing.callId &&
+          videoEndPayload.reason === "hangup" &&
+          callManager._state.activeCalls.size === 0 &&
+          callManager._state.userActiveCall.size === 0,
+        "Video call accept/end lifecycle completes and cleans up state"
       );
     }
 

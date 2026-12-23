@@ -1,14 +1,16 @@
 import { useEffect } from "react";
-import { Phone, PhoneOff } from "lucide-react";
+import { Phone, PhoneOff, Video, VideoOff } from "lucide-react";
 import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
 
 const IncomingCallModal = () => {
   const status = useCallStore((s) => s.status);
+  const mode = useCallStore((s) => s.mode);
   const peer = useCallStore((s) => s.peer);
   const acceptCall = useCallStore((s) => s.acceptCall);
   const declineCall = useCallStore((s) => s.declineCall);
 
   const isOpen = status === CALL_STATES.INCOMING_RINGING && Boolean(peer);
+  const isVideo = mode === "video";
 
   useEffect(() => {
     if (!isOpen) return;
@@ -54,7 +56,7 @@ const IncomingCallModal = () => {
             {peer.fullName}
           </h2>
           <p className="text-xs font-medium text-emerald-400">
-            Incoming voice call...
+            {isVideo ? "Incoming video call" : "Incoming voice call..."}
           </p>
         </div>
 
@@ -62,21 +64,37 @@ const IncomingCallModal = () => {
           <button
             type="button"
             onClick={declineCall}
-            aria-label="Decline voice call"
+            aria-label={isVideo ? "Decline video call" : "Decline voice call"}
             className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-600/25 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-400"
           >
             <PhoneOff className="w-6 h-6" aria-hidden="true" />
           </button>
           <button
             type="button"
-            onClick={acceptCall}
-            aria-label="Accept voice call"
+            onClick={() => acceptCall({ withCamera: true })}
+            aria-label={isVideo ? "Accept video call" : "Accept voice call"}
             autoFocus
             className="w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
           >
-            <Phone className="w-6 h-6" aria-hidden="true" />
+            {isVideo ? (
+              <Video className="w-6 h-6" aria-hidden="true" />
+            ) : (
+              <Phone className="w-6 h-6" aria-hidden="true" />
+            )}
           </button>
         </div>
+
+        {isVideo && (
+          <button
+            type="button"
+            onClick={() => acceptCall({ withCamera: false })}
+            aria-label="Answer with camera off"
+            className="mx-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          >
+            <VideoOff className="w-3.5 h-3.5" aria-hidden="true" />
+            Answer with camera off
+          </button>
+        )}
       </div>
     </div>
   );

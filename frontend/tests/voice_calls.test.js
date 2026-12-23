@@ -653,13 +653,15 @@ async function runTests() {
 
     assert(
       headerSrc.includes("startVoiceCall(selectedUser)") &&
-        headerSrc.includes("disabled={!canVoiceCall}") &&
-        headerSrc.includes('handleCallClick("Video")'),
-      "ChatHeader wires voice button (friend+online+idle guard) and leaves video button unchanged"
+        headerSrc.includes("startVideoCall(selectedUser)") &&
+        headerSrc.includes("disabled={!canVoiceCall}"),
+      "ChatHeader wires voice and video buttons with friend+online+idle guard"
     );
     assert(
-      modalSrc.includes('aria-label="Accept voice call"') &&
-        modalSrc.includes('aria-label="Decline voice call"') &&
+      modalSrc.includes('"Accept voice call"') &&
+        modalSrc.includes('"Decline voice call"') &&
+        modalSrc.includes('"Accept video call"') &&
+        modalSrc.includes('"Decline video call"') &&
         screenSrc.includes('aria-label="End call"') &&
         screenSrc.includes("Calling...") &&
         screenSrc.includes("Connecting..."),

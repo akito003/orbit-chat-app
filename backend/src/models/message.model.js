@@ -13,7 +13,7 @@ const callInfoSchema = new mongoose.Schema(
   {
     mode: {
       type: String,
-      enum: ["audio"],
+      enum: ["audio", "video"],
       default: "audio",
       required: true,
     },

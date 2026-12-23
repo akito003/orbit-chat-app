@@ -17,7 +17,6 @@ import {
   Video,
   X,
 } from "lucide-react";
-import toast from "react-hot-toast";
 
 const ChatHeader = () => {
   const { selectedUser, setSelectedUser } = useChatStore();
@@ -25,6 +24,7 @@ const ChatHeader = () => {
   const { clearAiHistory } = useAiStore();
   const callStatus = useCallStore((s) => s.status);
   const startVoiceCall = useCallStore((s) => s.startVoiceCall);
+  const startVideoCall = useCallStore((s) => s.startVideoCall);
   const {
     friends,
     incomingRequests,
@@ -51,13 +51,6 @@ const ChatHeader = () => {
   const outgoingReq = !isAi
     ? outgoingRequests.find((r) => r.user?._id === selectedUser?._id)
     : null;
-
-  const handleCallClick = (type) => {
-    toast(`${type} calling will be available in the next release!`, {
-      icon: "📞",
-      duration: 3000,
-    });
-  };
 
   const handleClearAi = async () => {
     if (window.confirm("Are you sure you want to clear this conversation?")) {
@@ -166,9 +159,17 @@ const ChatHeader = () => {
               </button>
               <button
                 type="button"
-                onClick={() => handleCallClick("Video")}
-                className="p-2 text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/60 rounded-lg transition-colors cursor-pointer"
-                title="Video call"
+                disabled={!canVoiceCall}
+                onClick={() => startVideoCall(selectedUser)}
+                className="p-2 text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/60 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-zinc-400 disabled:hover:bg-transparent"
+                title={
+                  !isOnline
+                    ? "User is offline"
+                    : !canVoiceCall
+                    ? "Call already in progress"
+                    : "Video call"
+                }
+                aria-label="Video call"
               >
                 <Video className="w-4 h-4" />
               </button>

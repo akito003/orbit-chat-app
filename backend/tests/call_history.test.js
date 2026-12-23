@@ -134,7 +134,32 @@ async function runTests() {
         callMsg.text === undefined &&
         callMsg.image === undefined &&
         callMsg.video === undefined,
-      "Call message validates cleanly without text, image, or video"
+      "Audio call message validates cleanly without text, image, or video"
+    );
+
+    const videoCallMsg = new Message({
+      senderId: callerOid,
+      receiverId: calleeOid,
+      type: "call",
+      callId: "call_schema_video_1",
+      call: { mode: "video", status: "completed", durationSeconds: 42 },
+      receiptsTracked: false,
+    });
+    assert(
+      (await getValidationError(videoCallMsg)) === null &&
+        videoCallMsg.call.mode === "video",
+      "Video call message validates cleanly with mode='video'"
+    );
+
+    const badModeMsg = new Message({
+      senderId: callerOid,
+      receiverId: calleeOid,
+      type: "call",
+      call: { mode: "screenshare", status: "missed", durationSeconds: 0 },
+    });
+    assert(
+      Boolean(await getValidationError(badModeMsg)),
+      "Invalid call.mode enum value fails validation"
     );
 
     const missingCallMeta = new Message({
@@ -326,7 +351,7 @@ async function runTests() {
     await sockA.listeners.get("call:invite")({ toUserId: OFFLINE, mode: "audio" });
     await sockA.listeners.get("call:invite")({ toUserId: STRANGER, mode: "audio" });
     await sockA.listeners.get("call:invite")({ toUserId: CALLER, mode: "audio" });
-    await sockA.listeners.get("call:invite")({ toUserId: CALLEE, mode: "video" });
+    await sockA.listeners.get("call:invite")({ toUserId: CALLEE, mode: "screenshare" });
     // Busy attempt
     await sockA.listeners.get("call:invite")({ toUserId: CALLEE, mode: "audio" });
     const activeBusyId = sockA.selfEvents.at(-1).payload.callId;
@@ -367,6 +392,61 @@ async function runTests() {
       "Mongo duplicate-key error (11000) prevents duplicate newMessage emit"
     );
     dupMgr.destroy();
+
+    // Advance past the 1-minute invite rate-limit window before video history tests
+    clock += 61_000;
+
+    // 2j. Video call history saves mode: "video" for completed, missed, rejected, cancelled
+    // Completed video call
+    await sockA.listeners.get("call:invite")({ toUserId: CALLEE, mode: "video" });
+    const vCompletedId = sockA.selfEvents.at(-1).payload.callId;
+    clock += 2_000;
+    sockB.listeners.get("call:accept")({ callId: vCompletedId });
+    clock += 65_000;
+    sockA.listeners.get("call:end")({ callId: vCompletedId });
+    await flushMicrotasks();
+
+    // Rejected video call
+    await sockA.listeners.get("call:invite")({ toUserId: CALLEE, mode: "video" });
+    const vRejectedId = sockA.selfEvents.at(-1).payload.callId;
+    sockB.listeners.get("call:reject")({ callId: vRejectedId });
+    await flushMicrotasks();
+
+    // Cancelled video call
+    await sockA.listeners.get("call:invite")({ toUserId: CALLEE, mode: "video" });
+    const vCancelledId = sockA.selfEvents.at(-1).payload.callId;
+    sockA.listeners.get("call:cancel")({ callId: vCancelledId });
+    await flushMicrotasks();
+
+    // Missed video call (ring timeout)
+    let vMissedId = null;
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await sockA.listeners.get("call:invite")({ toUserId: CALLEE, mode: "video" });
+      vMissedId = sockA.selfEvents.at(-1).payload.callId;
+      mock.timers.tick(CALL_RING_TIMEOUT_MS);
+      await flushMicrotasks();
+    } finally {
+      mock.timers.reset();
+    }
+
+    const vCompleted = savedDocs.find((d) => d.callId === vCompletedId);
+    const vRejected = savedDocs.find((d) => d.callId === vRejectedId);
+    const vCancelled = savedDocs.find((d) => d.callId === vCancelledId);
+    const vMissed = savedDocs.find((d) => d.callId === vMissedId);
+    assert(
+      vCompleted?.call.mode === "video" &&
+        vCompleted?.call.status === "completed" &&
+        vCompleted?.call.durationSeconds === 65 &&
+        vRejected?.call.mode === "video" &&
+        vRejected?.call.status === "rejected" &&
+        vCancelled?.call.mode === "video" &&
+        vCancelled?.call.status === "cancelled" &&
+        vMissed?.call.mode === "video" &&
+        vMissed?.call.status === "missed",
+      "Video call history records mode='video' for completed, missed, rejected, and cancelled outcomes"
+    );
+
     mgr.destroy();
   }
 

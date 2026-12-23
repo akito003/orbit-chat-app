@@ -1,5 +1,13 @@
 import { axiosInstance } from "./axios.js";
 
+export const VIDEO_MAX_BITRATE_BPS = 500_000;
+export const VIDEO_CONSTRAINTS = Object.freeze({
+  width: { ideal: 640 },
+  height: { ideal: 360 },
+  frameRate: { ideal: 24, max: 30 },
+  facingMode: "user",
+});
+
 function getMediaErrorMessage(error) {
   const name = error?.name || "";
   if (name === "NotAllowedError" || name === "PermissionDeniedError") {
@@ -128,16 +136,29 @@ function extractStatsSummary(stats) {
   let inboundPackets = 0;
   let outboundBytes = 0;
   let outboundPackets = 0;
+  let inboundVideoBytes = 0;
+  let inboundVideoPackets = 0;
+  let outboundVideoBytes = 0;
+  let outboundVideoPackets = 0;
 
   for (const report of reports.values()) {
-    const isAudio = report.kind === "audio" || report.mediaType === "audio";
-    if (!isAudio) continue;
-    if (report.type === "inbound-rtp") {
-      inboundBytes += Number(report.bytesReceived || 0);
-      inboundPackets += Number(report.packetsReceived || 0);
-    } else if (report.type === "outbound-rtp") {
-      outboundBytes += Number(report.bytesSent || 0);
-      outboundPackets += Number(report.packetsSent || 0);
+    const mediaKind = report.kind || report.mediaType;
+    if (mediaKind === "audio") {
+      if (report.type === "inbound-rtp") {
+        inboundBytes += Number(report.bytesReceived || 0);
+        inboundPackets += Number(report.packetsReceived || 0);
+      } else if (report.type === "outbound-rtp") {
+        outboundBytes += Number(report.bytesSent || 0);
+        outboundPackets += Number(report.packetsSent || 0);
+      }
+    } else if (mediaKind === "video") {
+      if (report.type === "inbound-rtp") {
+        inboundVideoBytes += Number(report.bytesReceived || 0);
+        inboundVideoPackets += Number(report.packetsReceived || 0);
+      } else if (report.type === "outbound-rtp") {
+        outboundVideoBytes += Number(report.bytesSent || 0);
+        outboundVideoPackets += Number(report.packetsSent || 0);
+      }
     }
   }
 
@@ -156,14 +177,22 @@ function extractStatsSummary(stats) {
       bytesSent: outboundBytes,
       packetsSent: outboundPackets,
     },
+    inboundVideo: {
+      bytesReceived: inboundVideoBytes,
+      packetsReceived: inboundVideoPackets,
+    },
+    outboundVideo: {
+      bytesSent: outboundVideoBytes,
+      packetsSent: outboundVideoPackets,
+    },
   };
 }
 
 /**
- * Pure WebRTC 1:1 audio peer connection manager (no external WebRTC dependencies).
- * Handles ICE server fetch, microphone capture, offer/answer negotiation,
- * ICE candidate queueing before remote description, mute, audio playback,
- * autoplay unlock handling, optional dev diagnostics, and cleanup.
+ * Pure WebRTC 1:1 audio & video peer connection manager (no external WebRTC dependencies).
+ * Handles ICE server fetch, microphone/camera capture with audio-only fallback,
+ * offer/answer negotiation, ICE candidate queueing, bitrate cap, camera toggle/flip,
+ * media-state signaling, autoplay unlock handling, optional dev diagnostics, and cleanup.
  */
 export function createWebRtcCallManager({
   fetchIceServers = async () => {
@@ -182,6 +211,16 @@ export function createWebRtcCallManager({
     }
     return navigator.mediaDevices.getUserMedia(constraints);
   },
+  enumerateDevicesFn = () => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.enumerateDevices !== "function"
+    ) {
+      return Promise.resolve([]);
+    }
+    return navigator.mediaDevices.enumerateDevices();
+  },
   getPeerConnectionCtor = () =>
     typeof globalThis !== "undefined" ? globalThis.RTCPeerConnection : undefined,
   getMediaStreamCtor = () =>
@@ -192,21 +231,30 @@ export function createWebRtcCallManager({
     console.log("[PulseCall]", ...args);
   },
   statsIntervalMs = 2000,
+  maxVideoBitrateBps = VIDEO_MAX_BITRATE_BPS,
   resumeAudioContext = null,
 } = {}) {
   let pc = null;
+  let videoTransceiver = null;
   let localStream = null;
   let remoteStream = null;
   let remoteAudioEl = null;
+  let remoteVideoEl = null;
+  let localVideoEl = null;
   let activeCallId = null;
+  let currentMode = "audio";
   let sessionSeq = 0;
   let isMuted = false;
+  let cameraOn = false;
+  let facingMode = "user";
+  let hasMultipleCameras = false;
   let hasRemoteDescription = false;
   let pendingOffer = null;
   let pendingCandidates = [];
   let activeCallbacks = {};
   let statsTimer = null;
   let trackDebugCleanups = [];
+  let prevVideoOutboundSample = null;
 
   function isDebugEnabled() {
     try {
@@ -268,7 +316,30 @@ export function createWebRtcCallManager({
       if (pc !== targetPc || activeCallId !== callId || mySeq !== sessionSeq) return;
       const summary = extractStatsSummary(stats);
       if (summary) {
-        logDebug("Call stats", { callId, ...summary });
+        let extraVideo = {};
+        if (currentMode === "video") {
+          const nowMs = Date.now();
+          let outboundVideoBitrateBps = null;
+          if (prevVideoOutboundSample && nowMs > prevVideoOutboundSample.ts) {
+            const deltaBytes =
+              summary.outboundVideo.bytesSent - prevVideoOutboundSample.bytes;
+            const deltaSec = (nowMs - prevVideoOutboundSample.ts) / 1000;
+            if (deltaBytes >= 0 && deltaSec > 0) {
+              outboundVideoBitrateBps = Math.round((deltaBytes * 8) / deltaSec);
+            }
+          }
+          prevVideoOutboundSample = {
+            ts: nowMs,
+            bytes: summary.outboundVideo.bytesSent,
+          };
+          extraVideo = {
+            videoBitrate: {
+              configuredMaxBps: maxVideoBitrateBps,
+              measuredOutboundBps: outboundVideoBitrateBps,
+            },
+          };
+        }
+        logDebug("Call stats", { callId, ...summary, ...extraVideo });
       }
     } catch {
       // Ignore stats polling failures
@@ -352,6 +423,58 @@ export function createWebRtcCallManager({
     }
   }
 
+  function configureVideoElement(el, { muted = true } = {}) {
+    if (!el) return;
+    try {
+      el.muted = Boolean(muted);
+      el.autoplay = true;
+      el.playsInline = true;
+    } catch {
+      // Ignore read-only properties in mock elements
+    }
+  }
+
+  function registerRemoteVideoElement(el) {
+    if (!el) {
+      remoteVideoEl = null;
+      return;
+    }
+    const isSameElement = el === remoteVideoEl;
+    remoteVideoEl = el;
+    // Audio plays unmuted via remoteAudioEl so keeping remoteVideoEl muted avoids echo
+    configureVideoElement(remoteVideoEl, { muted: true });
+
+    if (remoteStream && currentMode === "video") {
+      const needsAssign = remoteVideoEl.srcObject !== remoteStream;
+      if (needsAssign) {
+        remoteVideoEl.srcObject = remoteStream;
+      }
+      if (!isSameElement || needsAssign) {
+        remoteVideoEl.play?.()?.catch?.(() => {});
+      }
+    }
+  }
+
+  function registerLocalVideoElement(el) {
+    if (!el) {
+      localVideoEl = null;
+      return;
+    }
+    const isSameElement = el === localVideoEl;
+    localVideoEl = el;
+    configureVideoElement(localVideoEl, { muted: true });
+
+    if (localStream && currentMode === "video") {
+      const needsAssign = localVideoEl.srcObject !== localStream;
+      if (needsAssign) {
+        localVideoEl.srcObject = localStream;
+      }
+      if (!isSameElement || needsAssign) {
+        localVideoEl.play?.()?.catch?.(() => {});
+      }
+    }
+  }
+
   function detachAudioElement() {
     if (remoteAudioEl) {
       try {
@@ -359,6 +482,95 @@ export function createWebRtcCallManager({
       } catch {
         // Ignore DOM detach errors
       }
+    }
+  }
+
+  function detachVideoElements() {
+    if (remoteVideoEl) {
+      try {
+        remoteVideoEl.srcObject = null;
+      } catch {
+        // Ignore DOM detach errors
+      }
+    }
+    if (localVideoEl) {
+      try {
+        localVideoEl.srcObject = null;
+      } catch {
+        // Ignore DOM detach errors
+      }
+    }
+  }
+
+  function findVideoTransceiver(targetPc) {
+    if (!targetPc || typeof targetPc.getTransceivers !== "function") return null;
+    return (
+      targetPc
+        .getTransceivers()
+        .find(
+          (t) =>
+            t?.sender?.track?.kind === "video" ||
+            t?.receiver?.track?.kind === "video"
+        ) || null
+    );
+  }
+
+  function getVideoSender(targetPc) {
+    if (videoTransceiver?.sender) return videoTransceiver.sender;
+    const found = findVideoTransceiver(targetPc);
+    if (found?.sender) {
+      videoTransceiver = found;
+      return found.sender;
+    }
+    if (targetPc && typeof targetPc.getSenders === "function") {
+      return (
+        targetPc.getSenders().find((s) => s?.track?.kind === "video") || null
+      );
+    }
+    return null;
+  }
+
+  function ensureVideoTransceiver(targetPc) {
+    if (!targetPc || currentMode !== "video") return null;
+    const existing = videoTransceiver || findVideoTransceiver(targetPc);
+    if (existing) {
+      if (existing.direction !== "sendrecv") {
+        existing.direction = "sendrecv";
+      }
+      videoTransceiver = existing;
+      return existing;
+    }
+    if (typeof targetPc.addTransceiver === "function") {
+      const created = targetPc.addTransceiver("video", { direction: "sendrecv" });
+      videoTransceiver = created || null;
+      return videoTransceiver;
+    }
+    return null;
+  }
+
+  async function applyVideoBitrateCap(targetPc) {
+    if (!targetPc || currentMode !== "video") return false;
+    try {
+      const sender = getVideoSender(targetPc);
+      if (!sender || typeof sender.setParameters !== "function") return false;
+      const params =
+        typeof sender.getParameters === "function"
+          ? sender.getParameters() || {}
+          : {};
+      const nextEncodings =
+        Array.isArray(params.encodings) && params.encodings.length > 0
+          ? params.encodings.map((enc, idx) =>
+              idx === 0 ? { ...enc, maxBitrate: maxVideoBitrateBps } : enc
+            )
+          : [{ maxBitrate: maxVideoBitrateBps }];
+      await sender.setParameters({ ...params, encodings: nextEncodings });
+      logDebug("Applied video bitrate cap", {
+        callId: activeCallId,
+        maxBitrateBps: maxVideoBitrateBps,
+      });
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -378,6 +590,13 @@ export function createWebRtcCallManager({
     configureAudioElement(remoteAudioEl);
     if (remoteStream && remoteAudioEl.srcObject !== remoteStream) {
       remoteAudioEl.srcObject = remoteStream;
+    }
+    if (remoteVideoEl && remoteStream && currentMode === "video") {
+      configureVideoElement(remoteVideoEl, { muted: true });
+      if (remoteVideoEl.srcObject !== remoteStream) {
+        remoteVideoEl.srcObject = remoteStream;
+      }
+      remoteVideoEl.play?.()?.catch?.(() => {});
     }
 
     if (typeof remoteAudioEl.play !== "function") {
@@ -406,10 +625,15 @@ export function createWebRtcCallManager({
   function cleanup() {
     sessionSeq += 1;
     activeCallId = null;
+    currentMode = "audio";
     hasRemoteDescription = false;
     pendingOffer = null;
     pendingCandidates = [];
     isMuted = false;
+    cameraOn = false;
+    facingMode = "user";
+    hasMultipleCameras = false;
+    prevVideoOutboundSample = null;
 
     clearStatsTimer();
     clearTrackDebugListeners();
@@ -427,6 +651,7 @@ export function createWebRtcCallManager({
       }
       pc = null;
     }
+    videoTransceiver = null;
 
     if (localStream) {
       stopStreamTracks(localStream);
@@ -435,6 +660,7 @@ export function createWebRtcCallManager({
 
     remoteStream = null;
     detachAudioElement();
+    detachVideoElements();
     activeCallbacks = {};
   }
 
@@ -446,6 +672,211 @@ export function createWebRtcCallManager({
       }
     }
     return isMuted;
+  }
+
+  function emitCurrentMediaState(callId) {
+    if (currentMode !== "video" || !callId || activeCallId !== callId) return;
+    activeCallbacks.emitSignal?.(callId, {
+      kind: "media-state",
+      cameraOn: Boolean(cameraOn),
+    });
+  }
+
+  async function setCameraEnabled(enabled) {
+    const nextOn = Boolean(enabled);
+    if (currentMode !== "video" || !pc || !localStream) {
+      return { ok: false, cameraOn: false };
+    }
+
+    const callId = activeCallId;
+    const mySeq = sessionSeq;
+    const targetPc = pc;
+    const sender = getVideoSender(targetPc);
+    const videoTracks =
+      typeof localStream.getVideoTracks === "function"
+        ? localStream.getVideoTracks()
+        : [];
+
+    // Turning camera OFF: replace track with null and stop local track to release camera light
+    if (!nextOn) {
+      if (sender && typeof sender.replaceTrack === "function") {
+        try {
+          await sender.replaceTrack(null);
+        } catch {
+          // Fall through to disabling tracks cleanly
+        }
+        if (mySeq !== sessionSeq || pc !== targetPc || activeCallId !== callId) {
+          return { ok: false, cameraOn: false, aborted: true };
+        }
+        for (const track of videoTracks) {
+          try {
+            if (typeof localStream.removeTrack === "function") {
+              localStream.removeTrack(track);
+            }
+            track.stop?.();
+          } catch {
+            // Ignore track stop failures
+          }
+        }
+      } else {
+        for (const track of videoTracks) {
+          track.enabled = false;
+        }
+      }
+      cameraOn = false;
+      emitCurrentMediaState(callId);
+      return { ok: true, cameraOn: false };
+    }
+
+    // Turning camera ON: reuse live track if present, otherwise capture a new one
+    // and attach it via sender.replaceTrack (never addTrack, no renegotiation).
+    const liveTrack = videoTracks.find((t) => t && t.readyState !== "ended");
+    if (liveTrack) {
+      liveTrack.enabled = true;
+      if (sender && typeof sender.replaceTrack === "function" && sender.track !== liveTrack) {
+        try {
+          await sender.replaceTrack(liveTrack);
+        } catch {
+          return { ok: false, cameraOn: false, message: "Camera is unavailable." };
+        }
+        if (mySeq !== sessionSeq || pc !== targetPc || activeCallId !== callId) {
+          return { ok: false, cameraOn: false, aborted: true };
+        }
+      }
+      await applyVideoBitrateCap(targetPc);
+      cameraOn = true;
+      emitCurrentMediaState(callId);
+      return { ok: true, cameraOn: true };
+    }
+
+    if (!sender || typeof sender.replaceTrack !== "function") {
+      cameraOn = false;
+      emitCurrentMediaState(callId);
+      return { ok: false, cameraOn: false, message: "Camera is unavailable." };
+    }
+
+    let camStream;
+    try {
+      camStream = await getUserMediaFn({
+        audio: false,
+        video: { ...VIDEO_CONSTRAINTS, facingMode },
+      });
+    } catch {
+      if (mySeq !== sessionSeq || pc !== targetPc || activeCallId !== callId) {
+        return { ok: false, cameraOn: false, aborted: true };
+      }
+      cameraOn = false;
+      emitCurrentMediaState(callId);
+      return { ok: false, cameraOn: false, message: "Camera is unavailable." };
+    }
+
+    if (mySeq !== sessionSeq || pc !== targetPc || activeCallId !== callId) {
+      stopStreamTracks(camStream);
+      return { ok: false, cameraOn: false, aborted: true };
+    }
+
+    const newTrack = camStream?.getVideoTracks?.()?.[0];
+    if (!newTrack) {
+      stopStreamTracks(camStream);
+      cameraOn = false;
+      emitCurrentMediaState(callId);
+      return { ok: false, cameraOn: false, message: "Camera is unavailable." };
+    }
+
+    newTrack.enabled = true;
+    try {
+      await sender.replaceTrack(newTrack);
+    } catch {
+      stopStreamTracks(camStream);
+      cameraOn = false;
+      emitCurrentMediaState(callId);
+      return { ok: false, cameraOn: false, message: "Camera is unavailable." };
+    }
+
+    if (mySeq !== sessionSeq || pc !== targetPc || activeCallId !== callId) {
+      stopStreamTracks(camStream);
+      return { ok: false, cameraOn: false, aborted: true };
+    }
+
+    for (const oldTrack of videoTracks) {
+      try {
+        if (typeof localStream.removeTrack === "function") {
+          localStream.removeTrack(oldTrack);
+        }
+        oldTrack.stop?.();
+      } catch {
+        // Ignore old track stop failures
+      }
+    }
+    if (typeof localStream.addTrack === "function") {
+      localStream.addTrack(newTrack);
+    }
+
+    await applyVideoBitrateCap(targetPc);
+    cameraOn = true;
+    if (localVideoEl) {
+      configureVideoElement(localVideoEl, { muted: true });
+      localVideoEl.srcObject = localStream;
+      localVideoEl.play?.()?.catch?.(() => {});
+    }
+    emitCurrentMediaState(callId);
+    return { ok: true, cameraOn: true };
+  }
+
+  async function flipCamera() {
+    if (currentMode !== "video" || !pc || !localStream) {
+      return { ok: false, facingMode };
+    }
+    const nextFacing = facingMode === "user" ? "environment" : "user";
+    let newCamStream;
+    try {
+      newCamStream = await getUserMediaFn({
+        audio: false,
+        video: { ...VIDEO_CONSTRAINTS, facingMode: nextFacing },
+      });
+    } catch {
+      return { ok: false, facingMode, message: "Unable to switch camera." };
+    }
+
+    const newVideoTrack = newCamStream?.getVideoTracks?.()?.[0];
+    if (!newVideoTrack) {
+      stopStreamTracks(newCamStream);
+      return { ok: false, facingMode, message: "Unable to switch camera." };
+    }
+
+    newVideoTrack.enabled = cameraOn;
+    const oldVideoTracks =
+      typeof localStream.getVideoTracks === "function"
+        ? localStream.getVideoTracks()
+        : [];
+    const sender = getVideoSender(pc);
+
+    if (sender && typeof sender.replaceTrack === "function") {
+      await sender.replaceTrack(newVideoTrack);
+    }
+
+    for (const oldTrack of oldVideoTracks) {
+      try {
+        if (typeof localStream.removeTrack === "function") {
+          localStream.removeTrack(oldTrack);
+        }
+        oldTrack.stop?.();
+      } catch {
+        // Ignore old track stop failures
+      }
+    }
+    if (typeof localStream.addTrack === "function") {
+      localStream.addTrack(newVideoTrack);
+    }
+
+    facingMode = nextFacing;
+    await applyVideoBitrateCap(pc);
+    if (localVideoEl) {
+      configureVideoElement(localVideoEl, { muted: true });
+      localVideoEl.srcObject = localStream;
+      localVideoEl.play?.()?.catch?.(() => {});
+    }
+    return { ok: true, facingMode };
   }
 
   async function flushPendingCandidates(targetPc, callId) {
@@ -470,6 +901,14 @@ export function createWebRtcCallManager({
     await flushPendingCandidates(targetPc, callId);
     if (pc !== targetPc || activeCallId !== callId) return;
 
+    // For video calls, ensure the negotiated SDP has a sendrecv video transceiver
+    // even when answering without a local camera track, avoiding later renegotiation.
+    if (currentMode === "video") {
+      ensureVideoTransceiver(targetPc);
+      await applyVideoBitrateCap(targetPc);
+      if (pc !== targetPc || activeCallId !== callId) return;
+    }
+
     const answer = await targetPc.createAnswer();
     if (pc !== targetPc || activeCallId !== callId) return;
 
@@ -482,10 +921,16 @@ export function createWebRtcCallManager({
     });
   }
 
-  async function initPeerConnection(callId, role, callbacks) {
+  async function initPeerConnection(
+    callId,
+    role,
+    callbacks,
+    { mode = "audio", startWithCamera = true } = {}
+  ) {
     cleanup();
     const mySeq = sessionSeq;
     activeCallId = callId;
+    currentMode = mode === "video" ? "video" : "audio";
     activeCallbacks = callbacks || {};
 
     let iceServers;
@@ -497,13 +942,35 @@ export function createWebRtcCallManager({
     if (mySeq !== sessionSeq) return { aborted: true };
 
     let stream;
-    try {
-      stream = await getUserMediaFn({ audio: true, video: false });
-    } catch (err) {
-      if (mySeq !== sessionSeq) return { aborted: true };
-      const message = getMediaErrorMessage(err);
-      cleanup();
-      return { ok: false, reason: "permission_denied", message };
+    let cameraFallback = false;
+    if (currentMode === "video" && startWithCamera) {
+      try {
+        stream = await getUserMediaFn({
+          audio: true,
+          video: { ...VIDEO_CONSTRAINTS },
+        });
+      } catch {
+        if (mySeq !== sessionSeq) return { aborted: true };
+        // Retry audio-only if camera access fails; if mic fails, end call as in voice flow
+        try {
+          stream = await getUserMediaFn({ audio: true, video: false });
+          cameraFallback = true;
+        } catch (audioErr) {
+          if (mySeq !== sessionSeq) return { aborted: true };
+          const message = getMediaErrorMessage(audioErr);
+          cleanup();
+          return { ok: false, reason: "permission_denied", message };
+        }
+      }
+    } else {
+      try {
+        stream = await getUserMediaFn({ audio: true, video: false });
+      } catch (err) {
+        if (mySeq !== sessionSeq) return { aborted: true };
+        const message = getMediaErrorMessage(err);
+        cleanup();
+        return { ok: false, reason: "permission_denied", message };
+      }
     }
 
     if (mySeq !== sessionSeq) {
@@ -512,7 +979,51 @@ export function createWebRtcCallManager({
     }
 
     localStream = stream;
+    const localVideoTracks =
+      typeof localStream.getVideoTracks === "function"
+        ? localStream.getVideoTracks()
+        : [];
+    cameraOn =
+      currentMode === "video" && !cameraFallback && startWithCamera && localVideoTracks.length > 0;
+    for (const vTrack of localVideoTracks) {
+      vTrack.enabled = cameraOn;
+    }
     setMuted(isMuted);
+
+    if (currentMode === "video" && localVideoEl) {
+      configureVideoElement(localVideoEl, { muted: true });
+      localVideoEl.srcObject = localStream;
+      localVideoEl.play?.()?.catch?.(() => {});
+    }
+
+    if (currentMode === "video") {
+      try {
+        const devices = await enumerateDevicesFn();
+        if (mySeq === sessionSeq) {
+          const videoInputs = Array.isArray(devices)
+            ? devices.filter((d) => d?.kind === "videoinput")
+            : [];
+          hasMultipleCameras = videoInputs.length > 1;
+        }
+      } catch {
+        hasMultipleCameras = false;
+      }
+      if (mySeq !== sessionSeq) {
+        stopStreamTracks(stream);
+        return { aborted: true };
+      }
+      activeCallbacks.onMediaCapabilities?.(callId, {
+        hasMultipleCameras,
+        cameraOn,
+        facingMode,
+      });
+      if (cameraFallback) {
+        activeCallbacks.onCameraFallback?.(
+          callId,
+          "Camera is unavailable — continuing with voice only."
+        );
+      }
+    }
 
     const PeerConn = resolvePeerConnectionCtor();
     if (typeof PeerConn !== "function") {
@@ -533,6 +1044,7 @@ export function createWebRtcCallManager({
     logDebug("Initialized peer connection", {
       callId,
       role,
+      mode: currentMode,
       iceTransportPolicy: useRelayOnly ? "relay" : "all",
       iceServerCount: config.iceServers.length,
     });
@@ -541,6 +1053,8 @@ export function createWebRtcCallManager({
       for (const track of localStream.getTracks()) {
         if (track.kind === "audio") {
           track.enabled = !isMuted;
+        } else if (track.kind === "video") {
+          track.enabled = cameraOn;
         }
         peerConnection.addTrack(track, localStream);
         logDebug("Local track added", {
@@ -550,6 +1064,13 @@ export function createWebRtcCallManager({
         });
         attachTrackDebugListeners(track, "local", callId);
       }
+    }
+
+    if (currentMode === "video") {
+      if (role === "caller") {
+        ensureVideoTransceiver(peerConnection);
+      }
+      await applyVideoBitrateCap(peerConnection);
     }
 
     peerConnection.onicecandidate = (event) => {
@@ -584,15 +1105,25 @@ export function createWebRtcCallManager({
       let usedFallbackStream = false;
 
       if (!streamObj && track) {
-        const MediaStreamCtor =
-          typeof getMediaStreamCtor === "function"
-            ? getMediaStreamCtor()
-            : typeof globalThis !== "undefined"
-            ? globalThis.MediaStream
-            : undefined;
-        if (typeof MediaStreamCtor === "function") {
-          streamObj = new MediaStreamCtor([track]);
-          usedFallbackStream = true;
+        if (remoteStream && typeof remoteStream.addTrack === "function") {
+          if (
+            typeof remoteStream.getTracks !== "function" ||
+            !remoteStream.getTracks().includes(track)
+          ) {
+            remoteStream.addTrack(track);
+          }
+          streamObj = remoteStream;
+        } else {
+          const MediaStreamCtor =
+            typeof getMediaStreamCtor === "function"
+              ? getMediaStreamCtor()
+              : typeof globalThis !== "undefined"
+              ? globalThis.MediaStream
+              : undefined;
+          if (typeof MediaStreamCtor === "function") {
+            streamObj = new MediaStreamCtor([track]);
+            usedFallbackStream = true;
+          }
         }
       }
 
@@ -613,6 +1144,13 @@ export function createWebRtcCallManager({
         }
         attemptAudioPlay(remoteAudioEl, callId, mySeq);
       }
+      if (remoteVideoEl && currentMode === "video") {
+        configureVideoElement(remoteVideoEl, { muted: true });
+        if (remoteVideoEl.srcObject !== streamObj) {
+          remoteVideoEl.srcObject = streamObj;
+        }
+        remoteVideoEl.play?.()?.catch?.(() => {});
+      }
     };
 
     peerConnection.onconnectionstatechange = () => {
@@ -621,6 +1159,10 @@ export function createWebRtcCallManager({
       logDebug("Connection state change", { callId, connectionState: connState });
       activeCallbacks.onConnectionStateChange?.(callId, connState);
       if (connState === "connected") {
+        if (currentMode === "video") {
+          applyVideoBitrateCap(peerConnection);
+          emitCurrentMediaState(callId);
+        }
         pollStatsOnce(peerConnection, callId, mySeq);
       }
       if (connState === "failed") {
@@ -657,6 +1199,18 @@ export function createWebRtcCallManager({
   async function handleSignal(callId, data) {
     if (!callId || callId !== activeCallId) return false;
     if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+
+    if (data.kind === "media-state") {
+      if (typeof data.cameraOn === "boolean") {
+        activeCallbacks.onRemoteMediaState?.(callId, { cameraOn: data.cameraOn });
+      }
+      return true;
+    }
+
+    if ("kind" in data) {
+      // Safely ignore unknown signal data kinds
+      return false;
+    }
 
     if (data.type === "offer") {
       if (!pc) {
@@ -704,22 +1258,34 @@ export function createWebRtcCallManager({
   }
 
   return {
-    startCallerSession: (callId, callbacks) => initPeerConnection(callId, "caller", callbacks),
-    startCalleeSession: (callId, callbacks) => initPeerConnection(callId, "callee", callbacks),
+    startCallerSession: (callId, callbacks, opts) =>
+      initPeerConnection(callId, "caller", callbacks, opts),
+    startCalleeSession: (callId, callbacks, opts) =>
+      initPeerConnection(callId, "callee", callbacks, opts),
     handleSignal,
     setMuted,
+    setCameraEnabled,
+    flipCamera,
     registerAudioElement,
+    registerRemoteVideoElement,
+    registerLocalVideoElement,
     enableRemoteAudio,
     cleanup,
     _state: () => ({
       activeCallId,
+      mode: currentMode,
       hasPc: Boolean(pc),
       hasLocalStream: Boolean(localStream),
       hasRemoteStream: Boolean(remoteStream),
       hasRemoteAudioEl: Boolean(remoteAudioEl),
+      hasRemoteVideoEl: Boolean(remoteVideoEl),
+      hasLocalVideoEl: Boolean(localVideoEl),
       hasRemoteDescription,
       queuedCandidatesCount: pendingCandidates.length,
       isMuted,
+      cameraOn,
+      facingMode,
+      hasMultipleCameras,
     }),
   };
 }
