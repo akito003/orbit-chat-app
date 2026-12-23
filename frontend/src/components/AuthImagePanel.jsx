@@ -1,50 +1,210 @@
-import { MessageSquareCode, ShieldCheck, Sparkles, Zap } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { animate, createDrawable } from "animejs";
+import {
+  fadeAndRise,
+  prefersReducedMotion,
+  staggerList,
+} from "../lib/motion.js";
+import { CheckCheck } from "lucide-react";
 
-const AuthImagePanel = ({ title, subtitle }) => {
+const PULSE_PATH =
+  "M0 44 H110 L132 44 L148 14 L168 74 L188 22 L206 54 L222 44 H320 L342 44 L356 26 L372 62 L386 44 H520";
+
+const AuthImagePanel = ({
+  title = "Pulse",
+  subtitle = "REAL-TIME · ENCRYPTED · ZERO NOISE",
+  showSamples = true,
+}) => {
+  const containerRef = useRef(null);
+  const pulsePathRef = useRef(null);
+  const dotsRef = useRef(null);
+
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+
+    const cleanups = [];
+    const reduced = prefersReducedMotion();
+
+    // 1. Staggered entrance for left-side blocks
+    const revealNodes = root.querySelectorAll("[data-auth-reveal]");
+    if (revealNodes.length > 0) {
+      cleanups.push(
+        fadeAndRise(revealNodes, {
+          distance: 18,
+          duration: 520,
+          delay: 40,
+          reducedMotion: reduced,
+        })
+      );
+    }
+
+    const bubbleNodes = root.querySelectorAll("[data-auth-bubble]");
+    if (bubbleNodes.length > 0) {
+      cleanups.push(
+        staggerList(bubbleNodes, {
+          distance: 14,
+          duration: 460,
+          step: 90,
+          start: 160,
+          reducedMotion: reduced,
+        })
+      );
+    }
+
+    // 2. Heartbeat / pulse line stroke-draw loop
+    const pathEl = pulsePathRef.current;
+    if (pathEl) {
+      if (reduced) {
+        pathEl.style.strokeDashoffset = "0";
+        pathEl.style.opacity = "1";
+      } else {
+        const drawable = createDrawable(pathEl);
+        const loopAnim = animate(drawable, {
+          draw: ["0 0", "0 1", "1 1"],
+          duration: 2600,
+          ease: "inOutSine",
+          loop: true,
+        });
+        cleanups.push(loopAnim);
+      }
+    }
+
+    // 3. Bouncing typing dots loop
+    const dotNodes = dotsRef.current?.querySelectorAll("[data-typing-dot]");
+    if (dotNodes && dotNodes.length > 0 && !reduced) {
+      const dotsAnim = animate(dotNodes, {
+        translateY: [0, -4, 0],
+        opacity: [0.4, 1, 0.4],
+        duration: 950,
+        ease: "inOutSine",
+        loop: true,
+        delay: (_el, index) => index * 140,
+      });
+      cleanups.push(dotsAnim);
+    }
+
+    return () => {
+      for (const handle of cleanups) {
+        try {
+          handle?.cancel?.();
+        } catch {
+          // Ignore animation cleanup errors on unmount
+        }
+      }
+    };
+  }, []);
+
   return (
-    <div className="hidden lg:flex flex-col items-center justify-center bg-gradient-to-br from-zinc-950 via-zinc-900 to-indigo-950/40 p-12 border-l border-zinc-800/60 relative overflow-hidden">
-      {/* Decorative background glow */}
-      <div className="absolute -top-24 -right-24 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-violet-600/10 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="max-w-md text-center relative z-10">
-        <div className="grid grid-cols-3 gap-3 mb-8">
-          {[
-            { icon: Zap, label: "Realtime" },
-            { icon: ShieldCheck, label: "Secure" },
-            { icon: Sparkles, label: "Polished" },
-            { icon: MessageSquareCode, label: "Modern" },
-            { icon: Zap, label: "Instant" },
-            { icon: ShieldCheck, label: "Private" },
-            { icon: Sparkles, label: "Smooth" },
-            { icon: MessageSquareCode, label: "Synced" },
-            { icon: Zap, label: "Fast" },
-          ].map((item, i) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={i}
-                className={`aspect-square rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all duration-300 ${
-                  i % 2 === 0
-                    ? "bg-indigo-600/15 border border-indigo-500/20 text-indigo-400"
-                    : "bg-zinc-800/40 border border-zinc-700/30 text-zinc-400"
-                }`}
-              >
-                <Icon className="w-6 h-6" />
-                <span className="text-[11px] font-medium tracking-wide uppercase">
-                  {item.label}
-                </span>
-              </div>
-            );
-          })}
+    <section
+      ref={containerRef}
+      aria-label="Pulse overview"
+      className="flex flex-col justify-center gap-6 lg:gap-8 w-full min-w-0"
+    >
+      {/* Wordmark & Mono Microcopy */}
+      <div className="space-y-3" data-auth-reveal>
+        <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1">
+          <span className="h-2 w-2 rounded-full bg-acid" aria-hidden="true" />
+          <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+            Live Channel
+          </span>
         </div>
 
-        <h2 className="text-2xl font-bold text-zinc-100 mb-3 tracking-tight">
+        <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-bold tracking-[-0.04em] leading-[0.95] text-text">
           {title}
-        </h2>
-        <p className="text-zinc-400 text-sm leading-relaxed">{subtitle}</p>
+        </h1>
+
+        <p className="font-mono text-xs sm:text-sm tracking-[0.06em] text-muted max-w-md">
+          {subtitle}
+        </p>
       </div>
-    </div>
+
+      {/* Animated Heartbeat / Pulse Line */}
+      <div
+        className="w-full max-w-lg rounded-2xl border border-line bg-surface/40 px-4 py-3 overflow-hidden"
+        data-auth-reveal
+        aria-hidden="true"
+      >
+        <svg
+          viewBox="0 0 520 88"
+          className="w-full h-14 sm:h-16 overflow-visible"
+          fill="none"
+          preserveAspectRatio="none"
+        >
+          <path
+            d={PULSE_PATH}
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            ref={pulsePathRef}
+            d={PULSE_PATH}
+            stroke="#D4FF00"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+
+      {/* Three static stacked sample chat bubbles + typing dots (desktop & tablet) */}
+      {showSamples && (
+        <div
+          className="hidden sm:flex flex-col gap-1.5 w-full max-w-sm"
+          aria-hidden="true"
+        >
+          {/* Bubble 1 (incoming, top of stack -> tight bottom-left corner) */}
+          <div
+            data-auth-bubble
+            className="self-start max-w-[85%] bg-surface-2 border border-line px-4 py-2.5 text-sm text-text rounded-t-[22px] rounded-br-[22px] rounded-bl-[6px]"
+          >
+            Just landed. Ready for the voice check?
+          </div>
+
+          {/* Bubble 2 (incoming, bottom of stack -> tight top-left corner) */}
+          <div
+            data-auth-bubble
+            className="self-start max-w-[85%] bg-surface-2 border border-line px-4 py-2.5 text-sm text-text rounded-tr-[22px] rounded-b-[22px] rounded-tl-[6px]"
+          >
+            Audio is crystal clear on this build.
+          </div>
+
+          {/* Bubble 3 (outgoing accent bubble) */}
+          <div
+            data-auth-bubble
+            className="self-end mt-1 max-w-[85%] bg-acid text-obsidian px-4 py-2.5 text-sm font-medium rounded-t-[22px] rounded-bl-[22px] rounded-br-[6px] shadow-hard flex items-end gap-2"
+          >
+            <span>Jumping in now.</span>
+            <CheckCheck className="w-3.5 h-3.5 shrink-0 mb-0.5 text-obsidian/70" />
+          </div>
+
+          {/* Typing indicator */}
+          <div
+            ref={dotsRef}
+            data-auth-bubble
+            className="self-start mt-1 inline-flex items-center gap-1.5 rounded-[22px] rounded-tl-[6px] border border-line bg-surface px-3.5 py-2.5"
+          >
+            <span
+              data-typing-dot
+              className="h-1.5 w-1.5 rounded-full bg-cyan"
+            />
+            <span
+              data-typing-dot
+              className="h-1.5 w-1.5 rounded-full bg-cyan"
+            />
+            <span
+              data-typing-dot
+              className="h-1.5 w-1.5 rounded-full bg-cyan"
+            />
+            <span className="ml-1 font-mono text-[10px] uppercase tracking-wider text-muted">
+              typing
+            </span>
+          </div>
+        </div>
+      )}
+    </section>
   );
 };
 
