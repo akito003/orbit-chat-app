@@ -185,12 +185,16 @@ async function runTests() {
       path.resolve(__dirname, "../src/pages/LoginPage.jsx"),
       "utf8"
     );
+    const otpSrc = fs.readFileSync(
+      path.resolve(__dirname, "../src/components/auth/AuthOtpStep.jsx"),
+      "utf8"
+    );
     assert(loginSrc.includes('strategy: "oauth_google"'), "Google OAuth preserved");
     assert(loginSrc.includes("/auth/migrate-login"), "Legacy migration fallback preserved");
     assert(loginSrc.includes("handleCancelVerification"), "Cancellation handler present");
     assert(loginSrc.includes("handleResendCode"), "Resend handler present");
     assert(loginSrc.includes("isExpiredSignInError"), "Expired sign-in reset handling wired in LoginPage");
-    assert(loginSrc.includes("disabled={isLoading || isResending}"), "Cancel and Resend buttons disabled while in-flight");
+    assert(otpSrc.includes("disabled={isLoading || isResending}"), "Cancel and Resend buttons disabled while in-flight");
   }
 
   // TEST 8: Missing createdSessionId guard & expired sign-in detection

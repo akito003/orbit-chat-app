@@ -156,15 +156,19 @@ async function runTests() {
   // 2. Source checks for inline errors, OTP step, motion reduced-motion & cleanup, preserved flows
   console.log("\nTEST 2: OTP step, inline errors, motion reduced-motion & preserved auth flows");
   {
+    const otpSrc = fs.readFileSync(
+      path.join(frontendRoot, "src/components/auth/AuthOtpStep.jsx"),
+      "utf8"
+    );
     assert(
       loginSrc.includes('id="login-otp"') &&
         loginSrc.includes('label="Verification Code"') &&
-        loginSrc.includes('autoComplete="one-time-code"') &&
-        loginSrc.includes('inputMode="numeric"') &&
-        loginSrc.includes("font-mono text-2xl") &&
-        loginSrc.includes("Resend code") &&
-        loginSrc.includes("Back to Sign In") &&
-        loginSrc.includes("disabled={isLoading || isResending}"),
+        otpSrc.includes('autoComplete="one-time-code"') &&
+        otpSrc.includes('inputMode="numeric"') &&
+        otpSrc.includes("font-mono text-2xl") &&
+        loginSrc.includes('resendLabel="Resend code"') &&
+        loginSrc.includes('backLabel="Back to Sign In"') &&
+        otpSrc.includes("disabled={isLoading || isResending}"),
       "OTP step configures large mono numeric one-time-code input with resend and cancel controls"
     );
 
