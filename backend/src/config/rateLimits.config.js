@@ -35,4 +35,9 @@ export const RATE_LIMITS = {
     ipMax: 30,
     message: "Too many login attempts. Please try again later.",
   },
+  ICE_SERVERS: {
+    windowMs: 60 * 1000,
+    max: 10,
+    message: "Too many ICE server requests. Please wait a minute and try again.",
+  },
 };

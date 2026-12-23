@@ -3,6 +3,7 @@ import { useChatStore } from "../store/useChatStore.js";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useAiStore } from "../store/useAiStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
+import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
 import ModalDialog from "./ModalDialog.jsx";
 import {
   Check,
@@ -22,6 +23,8 @@ const ChatHeader = () => {
   const { selectedUser, setSelectedUser } = useChatStore();
   const { onlineUsers } = useAuthStore();
   const { clearAiHistory } = useAiStore();
+  const callStatus = useCallStore((s) => s.status);
+  const startVoiceCall = useCallStore((s) => s.startVoiceCall);
   const {
     friends,
     incomingRequests,
@@ -38,6 +41,10 @@ const ChatHeader = () => {
   const isAi = selectedUser?.isAi;
   const isFriend = !isAi && friends.some((f) => f._id === selectedUser?._id);
   const isOnline = isFriend && onlineUsers.includes(selectedUser?._id);
+  const canVoiceCall =
+    isFriend &&
+    isOnline &&
+    (callStatus === CALL_STATES.IDLE || callStatus === CALL_STATES.ENDED);
   const incomingReq = !isAi
     ? incomingRequests.find((r) => r.user?._id === selectedUser?._id)
     : null;
@@ -143,9 +150,17 @@ const ChatHeader = () => {
             <>
               <button
                 type="button"
-                onClick={() => handleCallClick("Voice")}
-                className="p-2 text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/60 rounded-lg transition-colors cursor-pointer"
-                title="Voice call"
+                disabled={!canVoiceCall}
+                onClick={() => startVoiceCall(selectedUser)}
+                className="p-2 text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/60 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-zinc-400 disabled:hover:bg-transparent"
+                title={
+                  !isOnline
+                    ? "User is offline"
+                    : !canVoiceCall
+                    ? "Call already in progress"
+                    : "Voice call"
+                }
+                aria-label="Voice call"
               >
                 <Phone className="w-4 h-4" />
               </button>

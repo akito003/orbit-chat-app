@@ -8,6 +8,7 @@ import { verifyToken } from "@clerk/express";
 import { parseCorsOrigins } from "../config/security.config.js";
 import { resolveOrCreateMongoUser } from "./clerkUser.js";
 import { areUsersFriends, getAcceptedFriendIds } from "./friendship.js";
+import { createCallManager } from "./callManager.js";
 import Message from "../models/message.model.js";
 
 dotenv.config();
@@ -483,6 +484,7 @@ const userSocketMap = new Map();
 const typingManager = createTypingManager(io);
 const presenceManager = createPresenceManager(io, userSocketMap);
 const readReceiptManager = createReadReceiptManager(io);
+const callManager = createCallManager(io, userSocketMap);
 
 export function createSocketAuthMiddleware({
   verifyJwt = (token) =>
@@ -629,6 +631,13 @@ export function clearTypingPair(userIdA, userIdB) {
 }
 
 /**
+ * Ends any ringing or active call between two users (e.g., upon unfriend).
+ */
+export function endCallBetween(userIdA, userIdB, reason = "unfriended") {
+  return callManager.endCallBetween(userIdA, userIdB, reason);
+}
+
+/**
  * Re-emits friend-filtered online presence to the specified online users.
  */
 export async function syncOnlinePresenceForUsers(userIds = []) {
@@ -653,6 +662,7 @@ io.on("connection", (socket) => {
 
   typingManager.attachSocketHandlers(socket);
   readReceiptManager.attachSocketHandlers(socket);
+  callManager.attachSocketHandlers(socket);
 
   socket.on("disconnect", () => {
     console.log(`User disconnected: ${userId} (socket ID: ${socket.id})`);
@@ -662,6 +672,7 @@ io.on("connection", (socket) => {
       sockets.delete(socket.id);
       if (sockets.size === 0) {
         userSocketMap.delete(userId);
+        callManager.handleUserLastDisconnect(userId);
         // Only notify online accepted friends when their last connection terminates
         presenceManager.handleUserLastDisconnect(userId).catch((err) => {
           console.error("Error syncing online presence on disconnect:", err.message);
@@ -671,4 +682,13 @@ io.on("connection", (socket) => {
   });
 });
 
-export { io, app, server, userSocketMap, typingManager, presenceManager };
+export {
+  io,
+  app,
+  server,
+  userSocketMap,
+  typingManager,
+  presenceManager,
+  callManager,
+  createCallManager,
+};

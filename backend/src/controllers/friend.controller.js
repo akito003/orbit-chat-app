@@ -7,6 +7,7 @@ import {
 } from "../lib/friendship.js";
 import {
   clearTypingPair,
+  endCallBetween,
   getReceiverSocketIds,
   io,
   isUserOnline,
@@ -24,6 +25,7 @@ function resolveDeps(deps = {}) {
     ioServer: deps.ioServer || io,
     syncPresenceFn: deps.syncPresenceFn || syncOnlinePresenceForUsers,
     clearTypingPairFn: deps.clearTypingPairFn || clearTypingPair,
+    endCallBetweenFn: deps.endCallBetweenFn || endCallBetween,
     now: deps.now || (() => Date.now()),
   };
 }
@@ -684,6 +686,7 @@ export const removeFriend = async (req, res, deps = {}) => {
     ioServer,
     syncPresenceFn,
     clearTypingPairFn,
+    endCallBetweenFn,
     now,
   } = resolveDeps(deps);
 
@@ -721,6 +724,7 @@ export const removeFriend = async (req, res, deps = {}) => {
     }
 
     clearTypingPairFn(myIdStr, peerUserId.toString());
+    endCallBetweenFn(myIdStr, peerUserId.toString(), "unfriended");
     await syncPresenceFn([myIdStr, peerUserId.toString()]);
 
     emitEventToParticipants({

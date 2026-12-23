@@ -12,7 +12,7 @@ import { fileURLToPath } from "url";
 import { clerkMiddleware } from "@clerk/express";
 
 import { connectDB } from "./lib/db.js";
-import { app, io, server } from "./lib/socket.js";
+import { app, callManager, io, server } from "./lib/socket.js";
 import { createGracefulShutdown } from "./lib/shutdown.js";
 import {
   getTrustProxySetting,
@@ -23,6 +23,7 @@ import messageRoutes from "./routes/message.route.js";
 import aiRoutes from "./routes/ai.route.js";
 import mediaRoutes from "./routes/media.route.js";
 import friendRoutes from "./routes/friend.route.js";
+import callRoutes from "./routes/call.route.js";
 import { startMediaCleanupScheduler } from "./services/mediaCleanup.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -79,6 +80,7 @@ app.use("/api/messages", messageRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/media", mediaRoutes);
 app.use("/api/friends", friendRoutes);
+app.use("/api/calls", callRoutes);
 
 // Serve built frontend in production (single-origin monolith)
 if (process.env.NODE_ENV === "production") {
@@ -112,6 +114,7 @@ const handleShutdown = createGracefulShutdown({
   httpServer: server,
   ioServer: io,
   stopCleanup: () => {
+    callManager.destroy();
     if (mediaCleanupTimer) {
       clearInterval(mediaCleanupTimer);
       mediaCleanupTimer = null;

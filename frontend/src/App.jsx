@@ -1,12 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { useAuth, AuthenticateWithRedirectCallback } from "@clerk/react";
 import { useAuthStore } from "./store/useAuthStore.js";
 import { useChatStore } from "./store/useChatStore.js";
 import { useFriendStore } from "./store/useFriendStore.js";
+import { useCallStore } from "./store/useCallStore.js";
 import { setAuthTokenGetter } from "./lib/axios.js";
 import Navbar from "./components/Navbar.jsx";
+import IncomingCallModal from "./components/IncomingCallModal.jsx";
+import CallScreen from "./components/CallScreen.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
@@ -30,6 +33,17 @@ function App() {
     subscribeToFriendEvents,
     unsubscribeFromFriendEvents,
   } = useFriendStore();
+  const {
+    subscribeToCallEvents,
+    unsubscribeFromCallEvents,
+    registerAudioElement,
+  } = useCallStore();
+  const remoteAudioRef = useRef(null);
+
+  useEffect(() => {
+    registerAudioElement(remoteAudioRef.current);
+    return () => registerAudioElement(null);
+  }, [registerAudioElement]);
 
   // Wire Clerk token getter into Axios and Zustand
   useEffect(() => {
@@ -58,15 +72,17 @@ function App() {
     }
   }, [authUser, getFriends, getFriendRequests]);
 
-  // Hook global socket messaging & friendship listeners when authenticated user and socket are active
+  // Hook global socket messaging, friendship, and voice-call listeners when authenticated user and socket are active
   useEffect(() => {
     if (authUser && socket) {
       subscribeToMessages();
       subscribeToFriendEvents();
+      subscribeToCallEvents();
     }
     return () => {
       unsubscribeFromMessages();
       unsubscribeFromFriendEvents();
+      unsubscribeFromCallEvents();
     };
   }, [
     authUser,
@@ -75,6 +91,8 @@ function App() {
     unsubscribeFromMessages,
     subscribeToFriendEvents,
     unsubscribeFromFriendEvents,
+    subscribeToCallEvents,
+    unsubscribeFromCallEvents,
   ]);
 
   if (!isLoaded || (isSignedIn && isCheckingAuth && !authUser)) {
@@ -116,6 +134,10 @@ function App() {
           />
         </Routes>
       </main>
+
+      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      <IncomingCallModal />
+      <CallScreen />
 
       <Toaster
         position="top-center"

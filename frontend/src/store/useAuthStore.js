@@ -6,6 +6,7 @@ import { io } from "socket.io-client";
 import { useChatStore } from "./useChatStore.js";
 import { useAiStore } from "./useAiStore.js";
 import { useFriendStore } from "./useFriendStore.js";
+import { useCallStore } from "./useCallStore.js";
 
 export const MAX_AUTH_RETRY_ATTEMPTS = 3;
 
@@ -121,6 +122,7 @@ export const useAuthStore = create((set, get) => ({
       typingUsers: {},
     });
     useFriendStore.getState().clearFriendState();
+    useCallStore.getState().resetCallState();
     useAiStore.setState({
       aiMessages: [],
     });
