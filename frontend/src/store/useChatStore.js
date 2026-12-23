@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import toast from "react-hot-toast";
 import { axiosInstance } from "../lib/axios.js";
+import { isCallMessage, isUnreadEligibleMessage } from "../lib/callMessage.js";
 import { useAuthStore } from "./useAuthStore.js";
 
 /**
@@ -309,6 +310,7 @@ function syncAckTrackingContext(userId, socket) {
 function isEligibleIncomingMessage(msg, authUserId) {
   if (!msg || !authUserId) return false;
   if (!isValidObjectId(msg._id)) return false;
+  if (isCallMessage(msg)) return false;
   if (msg.receiptsTracked !== true) return false;
   if (msg.isAi || msg.senderId === TUESDAY_AI_ID || msg.receiverId === TUESDAY_AI_ID) {
     return false;
@@ -396,13 +398,15 @@ export const useChatStore = create((set, get) => ({
         }
 
         if (!lastMsg.seenAt) {
-          const peerSet = unreadMessageIdsByPeer.get(peerId) || new Set();
-          if (!nextProcessed.has(lastMsg._id) && !peerSet.has(lastMsg._id)) {
-            nextProcessed = addProcessedMessageId(nextProcessed, lastMsg._id);
-            peerSet.add(lastMsg._id);
-            unreadMessageIdsByPeer.set(peerId, peerSet);
-            nextUnreadCounts[peerId] = peerSet.size;
-            unreadChanged = true;
+          if (isUnreadEligibleMessage(lastMsg)) {
+            const peerSet = unreadMessageIdsByPeer.get(peerId) || new Set();
+            if (!nextProcessed.has(lastMsg._id) && !peerSet.has(lastMsg._id)) {
+              nextProcessed = addProcessedMessageId(nextProcessed, lastMsg._id);
+              peerSet.add(lastMsg._id);
+              unreadMessageIdsByPeer.set(peerId, peerSet);
+              nextUnreadCounts[peerId] = peerSet.size;
+              unreadChanged = true;
+            }
           }
         } else if (
           unreadMessageIdsByPeer.has(peerId) ||
@@ -835,7 +839,12 @@ export const useChatStore = create((set, get) => ({
     } else if (isCurrentlyOpen) {
       unreadMessageIdsByPeer.delete(otherUserId);
       newUnreadCounts[otherUserId] = 0;
-    } else if (!isOwnMessage && !hydratedMessage.seenAt && otherUserId) {
+    } else if (
+      !isOwnMessage &&
+      !hydratedMessage.seenAt &&
+      otherUserId &&
+      isUnreadEligibleMessage(hydratedMessage)
+    ) {
       let peerUnreadIds = unreadMessageIdsByPeer.get(otherUserId);
       if (!peerUnreadIds) {
         peerUnreadIds = new Set();
@@ -876,7 +885,7 @@ export const useChatStore = create((set, get) => ({
       processedMessageIds: updatedProcessedIds,
     });
 
-    if (!isOwnMessage && hydratedMessage.senderId) {
+    if (!isOwnMessage && hydratedMessage.senderId && !isCallMessage(hydratedMessage)) {
       get().clearTypingForUser(hydratedMessage.senderId);
     }
 

@@ -335,7 +335,9 @@ const ChatContainer = () => {
                   isOwn={isOwn}
                   selectedUser={selectedUser}
                   onRegisterVisibility={
-                    !isAi && !isOwn ? registerMessageVisibility : undefined
+                    !isAi && !isOwn && message.type !== "call"
+                      ? registerMessageVisibility
+                      : undefined
                   }
                 />
               </React.Fragment>

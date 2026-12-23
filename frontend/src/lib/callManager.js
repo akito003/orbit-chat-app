@@ -39,10 +39,131 @@ function serializeCandidate(candidate) {
   };
 }
 
+function configureAudioElement(el) {
+  if (!el) return;
+  try {
+    el.muted = false;
+    el.volume = 1;
+    el.autoplay = true;
+    el.playsInline = true;
+  } catch {
+    // Ignore read-only properties in restricted/mock environments
+  }
+}
+
+function describeTrack(track) {
+  if (!track) return null;
+  return {
+    kind: track.kind || "unknown",
+    enabled: Boolean(track.enabled),
+    muted: Boolean(track.muted),
+    readyState: track.readyState || "unknown",
+  };
+}
+
+function extractStatsSummary(stats) {
+  if (!stats) return null;
+  const reports = new Map();
+
+  if (typeof stats.forEach === "function") {
+    stats.forEach((value, key) => {
+      if (value && typeof value === "object") {
+        reports.set(value.id || key, value);
+      }
+    });
+  } else if (Array.isArray(stats)) {
+    for (const report of stats) {
+      if (report && report.id) {
+        reports.set(report.id, report);
+      }
+    }
+  } else {
+    return null;
+  }
+
+  let selectedPair = null;
+  for (const report of reports.values()) {
+    if (report.type === "transport" && report.selectedCandidatePairId) {
+      selectedPair = reports.get(report.selectedCandidatePairId) || null;
+      if (selectedPair) break;
+    }
+  }
+  if (!selectedPair) {
+    for (const report of reports.values()) {
+      if (report.type === "candidate-pair" && report.selected === true) {
+        selectedPair = report;
+        break;
+      }
+    }
+  }
+  if (!selectedPair) {
+    for (const report of reports.values()) {
+      if (
+        report.type === "candidate-pair" &&
+        report.nominated === true &&
+        report.state === "succeeded"
+      ) {
+        selectedPair = report;
+        break;
+      }
+    }
+  }
+  if (!selectedPair) {
+    for (const report of reports.values()) {
+      if (report.type === "candidate-pair" && report.state === "succeeded") {
+        selectedPair = report;
+        break;
+      }
+    }
+  }
+
+  const localCandidate = selectedPair?.localCandidateId
+    ? reports.get(selectedPair.localCandidateId)
+    : null;
+  const remoteCandidate = selectedPair?.remoteCandidateId
+    ? reports.get(selectedPair.remoteCandidateId)
+    : null;
+
+  let inboundBytes = 0;
+  let inboundPackets = 0;
+  let outboundBytes = 0;
+  let outboundPackets = 0;
+
+  for (const report of reports.values()) {
+    const isAudio = report.kind === "audio" || report.mediaType === "audio";
+    if (!isAudio) continue;
+    if (report.type === "inbound-rtp") {
+      inboundBytes += Number(report.bytesReceived || 0);
+      inboundPackets += Number(report.packetsReceived || 0);
+    } else if (report.type === "outbound-rtp") {
+      outboundBytes += Number(report.bytesSent || 0);
+      outboundPackets += Number(report.packetsSent || 0);
+    }
+  }
+
+  return {
+    candidatePair: selectedPair
+      ? {
+          localType: localCandidate?.candidateType || "unknown",
+          remoteType: remoteCandidate?.candidateType || "unknown",
+        }
+      : null,
+    inboundAudio: {
+      bytesReceived: inboundBytes,
+      packetsReceived: inboundPackets,
+    },
+    outboundAudio: {
+      bytesSent: outboundBytes,
+      packetsSent: outboundPackets,
+    },
+  };
+}
+
 /**
  * Pure WebRTC 1:1 audio peer connection manager (no external WebRTC dependencies).
  * Handles ICE server fetch, microphone capture, offer/answer negotiation,
- * ICE candidate queueing before remote description, mute, audio playback, and cleanup.
+ * ICE candidate queueing before remote description, mute, audio playback,
+ * autoplay unlock handling, optional dev diagnostics, and cleanup.
  */
 export function createWebRtcCallManager({
   fetchIceServers = async () => {
@@ -63,7 +184,15 @@ export function createWebRtcCallManager({
   },
   getPeerConnectionCtor = () =>
     typeof globalThis !== "undefined" ? globalThis.RTCPeerConnection : undefined,
+  getMediaStreamCtor = () =>
+    typeof globalThis !== "undefined" ? globalThis.MediaStream : undefined,
   forceTurnRelay = () => import.meta.env?.VITE_FORCE_TURN_RELAY === "true",
+  debugEnabled = () => import.meta.env?.VITE_CALL_DEBUG === "true",
+  debugLog = (...args) => {
+    console.log("[PulseCall]", ...args);
+  },
+  statsIntervalMs = 2000,
+  resumeAudioContext = null,
 } = {}) {
   let pc = null;
   let localStream = null;
@@ -76,6 +205,86 @@ export function createWebRtcCallManager({
   let pendingOffer = null;
   let pendingCandidates = [];
   let activeCallbacks = {};
+  let statsTimer = null;
+  let trackDebugCleanups = [];
+
+  function isDebugEnabled() {
+    try {
+      return typeof debugEnabled === "function" ? Boolean(debugEnabled()) : Boolean(debugEnabled);
+    } catch {
+      return false;
+    }
+  }
+
+  function logDebug(label, details) {
+    if (!isDebugEnabled()) return;
+    try {
+      debugLog(label, details);
+    } catch {
+      // Never break call flow because of logging failures
+    }
+  }
+
+  function clearStatsTimer() {
+    if (statsTimer) {
+      clearInterval(statsTimer);
+      statsTimer = null;
+    }
+  }
+
+  function clearTrackDebugListeners() {
+    for (const detach of trackDebugCleanups) {
+      try {
+        detach();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    trackDebugCleanups = [];
+  }
+
+  function attachTrackDebugListeners(track, side, callId) {
+    if (!isDebugEnabled() || !track || typeof track.addEventListener !== "function") return;
+    for (const eventName of ["mute", "unmute", "ended"]) {
+      const handler = () => {
+        if (activeCallId !== callId) return;
+        logDebug(`Track event (${side}:${eventName})`, {
+          callId,
+          track: describeTrack(track),
+        });
+      };
+      track.addEventListener(eventName, handler);
+      if (typeof track.removeEventListener === "function") {
+        trackDebugCleanups.push(() => track.removeEventListener(eventName, handler));
+      }
+    }
+  }
+
+  async function pollStatsOnce(targetPc, callId, mySeq) {
+    if (!isDebugEnabled() || !targetPc || typeof targetPc.getStats !== "function") return;
+    if (pc !== targetPc || activeCallId !== callId || mySeq !== sessionSeq) return;
+    try {
+      const stats = await targetPc.getStats();
+      if (pc !== targetPc || activeCallId !== callId || mySeq !== sessionSeq) return;
+      const summary = extractStatsSummary(stats);
+      if (summary) {
+        logDebug("Call stats", { callId, ...summary });
+      }
+    } catch {
+      // Ignore stats polling failures
+    }
+  }
+
+  function startStatsPolling(targetPc, callId, mySeq) {
+    clearStatsTimer();
+    if (!isDebugEnabled() || !targetPc || typeof targetPc.getStats !== "function") return;
+    statsTimer = setInterval(() => {
+      pollStatsOnce(targetPc, callId, mySeq);
+    }, statsIntervalMs);
+    if (typeof statsTimer.unref === "function") {
+      statsTimer.unref();
+    }
+  }
 
   function resolvePeerConnectionCtor() {
     return typeof getPeerConnectionCtor === "function"
@@ -83,11 +292,63 @@ export function createWebRtcCallManager({
       : undefined;
   }
 
+  function handlePlayRejected(err, callId, mySeq) {
+    if (mySeq !== undefined && (mySeq !== sessionSeq || activeCallId !== callId)) {
+      return;
+    }
+    const errName = err?.name || "Error";
+    logDebug("Remote audio play() rejected", { callId, name: errName });
+    if (errName === "NotAllowedError") {
+      activeCallbacks.onAudioPlaybackStateChange?.(callId, {
+        blocked: true,
+        errorName: errName,
+      });
+    }
+  }
+
+  function attemptAudioPlay(el, callId, mySeq) {
+    if (!el || typeof el.play !== "function") return;
+    configureAudioElement(el);
+    let playResult;
+    try {
+      playResult = el.play();
+    } catch (err) {
+      handlePlayRejected(err, callId, mySeq);
+      return;
+    }
+    if (playResult && typeof playResult.then === "function") {
+      playResult.then(
+        () => {
+          if (mySeq !== undefined && (mySeq !== sessionSeq || activeCallId !== callId)) {
+            return;
+          }
+          logDebug("Remote audio playback started", { callId });
+          activeCallbacks.onAudioPlaybackStateChange?.(callId, { blocked: false });
+        },
+        (err) => {
+          handlePlayRejected(err, callId, mySeq);
+        }
+      );
+    }
+  }
+
   function registerAudioElement(el) {
-    remoteAudioEl = el || null;
-    if (remoteAudioEl && remoteStream) {
-      remoteAudioEl.srcObject = remoteStream;
-      remoteAudioEl.play?.().catch?.(() => {});
+    if (!el) {
+      remoteAudioEl = null;
+      return;
+    }
+    const isSameElement = el === remoteAudioEl;
+    remoteAudioEl = el;
+    configureAudioElement(remoteAudioEl);
+
+    if (remoteStream) {
+      const needsAssign = remoteAudioEl.srcObject !== remoteStream;
+      if (needsAssign) {
+        remoteAudioEl.srcObject = remoteStream;
+      }
+      if (!isSameElement || needsAssign) {
+        attemptAudioPlay(remoteAudioEl, activeCallId, sessionSeq);
+      }
     }
   }
 
@@ -101,6 +362,47 @@ export function createWebRtcCallManager({
     }
   }
 
+  async function enableRemoteAudio() {
+    try {
+      if (typeof resumeAudioContext === "function") {
+        await resumeAudioContext();
+      }
+    } catch {
+      // Ignore Web Audio resume errors
+    }
+
+    if (!remoteAudioEl) {
+      return { ok: false, reason: "no_audio_element" };
+    }
+
+    configureAudioElement(remoteAudioEl);
+    if (remoteStream && remoteAudioEl.srcObject !== remoteStream) {
+      remoteAudioEl.srcObject = remoteStream;
+    }
+
+    if (typeof remoteAudioEl.play !== "function") {
+      activeCallbacks.onAudioPlaybackStateChange?.(activeCallId, { blocked: false });
+      return { ok: true };
+    }
+
+    try {
+      await remoteAudioEl.play();
+      logDebug("Remote audio unlocked by user gesture", { callId: activeCallId });
+      activeCallbacks.onAudioPlaybackStateChange?.(activeCallId, { blocked: false });
+      return { ok: true };
+    } catch (err) {
+      const errName = err?.name || "Error";
+      logDebug("enableRemoteAudio() play() failed", { callId: activeCallId, name: errName });
+      if (errName === "NotAllowedError") {
+        activeCallbacks.onAudioPlaybackStateChange?.(activeCallId, {
+          blocked: true,
+          errorName: errName,
+        });
+      }
+      return { ok: false, errorName: errName };
+    }
+  }
+
   function cleanup() {
     sessionSeq += 1;
     activeCallId = null;
@@ -109,9 +411,14 @@ export function createWebRtcCallManager({
     pendingCandidates = [];
     isMuted = false;
 
+    clearStatsTimer();
+    clearTrackDebugListeners();
+
     if (pc) {
       try {
         pc.onicecandidate = null;
+        pc.oniceconnectionstatechange = null;
+        pc.onsignalingstatechange = null;
         pc.ontrack = null;
         pc.onconnectionstatechange = null;
         pc.close();
@@ -223,9 +530,25 @@ export function createWebRtcCallManager({
     const peerConnection = new PeerConn(config);
     pc = peerConnection;
 
+    logDebug("Initialized peer connection", {
+      callId,
+      role,
+      iceTransportPolicy: useRelayOnly ? "relay" : "all",
+      iceServerCount: config.iceServers.length,
+    });
+
     if (typeof localStream.getTracks === "function") {
       for (const track of localStream.getTracks()) {
+        if (track.kind === "audio") {
+          track.enabled = !isMuted;
+        }
         peerConnection.addTrack(track, localStream);
+        logDebug("Local track added", {
+          callId,
+          role,
+          track: describeTrack(track),
+        });
+        attachTrackDebugListeners(track, "local", callId);
       }
     }
 
@@ -237,26 +560,75 @@ export function createWebRtcCallManager({
       }
     };
 
+    peerConnection.oniceconnectionstatechange = () => {
+      if (pc !== peerConnection || activeCallId !== callId) return;
+      const iceState = peerConnection.iceConnectionState;
+      logDebug("ICE connection state change", { callId, iceConnectionState: iceState });
+      if (iceState === "connected" || iceState === "completed") {
+        pollStatsOnce(peerConnection, callId, mySeq);
+      }
+    };
+
+    peerConnection.onsignalingstatechange = () => {
+      if (pc !== peerConnection || activeCallId !== callId) return;
+      logDebug("Signaling state change", {
+        callId,
+        signalingState: peerConnection.signalingState,
+      });
+    };
+
     peerConnection.ontrack = (event) => {
       if (pc !== peerConnection || activeCallId !== callId) return;
-      const streamObj = event?.streams?.[0] || null;
-      if (streamObj) {
-        remoteStream = streamObj;
-        if (remoteAudioEl) {
-          remoteAudioEl.srcObject = streamObj;
-          remoteAudioEl.play?.().catch?.(() => {});
+      const track = event?.track || null;
+      let streamObj = event?.streams?.[0] || null;
+      let usedFallbackStream = false;
+
+      if (!streamObj && track) {
+        const MediaStreamCtor =
+          typeof getMediaStreamCtor === "function"
+            ? getMediaStreamCtor()
+            : typeof globalThis !== "undefined"
+            ? globalThis.MediaStream
+            : undefined;
+        if (typeof MediaStreamCtor === "function") {
+          streamObj = new MediaStreamCtor([track]);
+          usedFallbackStream = true;
         }
+      }
+
+      logDebug("Remote track event", {
+        callId,
+        track: describeTrack(track),
+        streamCount: Array.isArray(event?.streams) ? event.streams.length : 0,
+        usedFallbackStream,
+      });
+      attachTrackDebugListeners(track, "remote", callId);
+
+      if (!streamObj) return;
+      remoteStream = streamObj;
+      if (remoteAudioEl) {
+        configureAudioElement(remoteAudioEl);
+        if (remoteAudioEl.srcObject !== streamObj) {
+          remoteAudioEl.srcObject = streamObj;
+        }
+        attemptAudioPlay(remoteAudioEl, callId, mySeq);
       }
     };
 
     peerConnection.onconnectionstatechange = () => {
       if (pc !== peerConnection || activeCallId !== callId) return;
       const connState = peerConnection.connectionState;
+      logDebug("Connection state change", { callId, connectionState: connState });
       activeCallbacks.onConnectionStateChange?.(callId, connState);
+      if (connState === "connected") {
+        pollStatsOnce(peerConnection, callId, mySeq);
+      }
       if (connState === "failed") {
         activeCallbacks.onConnectionFailed?.(callId, "Call connection failed.");
       }
     };
+
+    startStatsPolling(peerConnection, callId, mySeq);
 
     try {
       if (role === "caller") {
@@ -337,11 +709,14 @@ export function createWebRtcCallManager({
     handleSignal,
     setMuted,
     registerAudioElement,
+    enableRemoteAudio,
     cleanup,
     _state: () => ({
       activeCallId,
       hasPc: Boolean(pc),
       hasLocalStream: Boolean(localStream),
+      hasRemoteStream: Boolean(remoteStream),
+      hasRemoteAudioEl: Boolean(remoteAudioEl),
       hasRemoteDescription,
       queuedCandidatesCount: pendingCandidates.length,
       isMuted,

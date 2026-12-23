@@ -26,6 +26,11 @@ export function getReceiptStatus(message, { isOwn = false, isAi = false, selecte
     return null;
   }
 
+  // Call history entries never display read receipts
+  if (message.type === "call") {
+    return null;
+  }
+
   // Legacy/untracked messages never display receipt indicators, even if timestamps exist
   if (message.receiptsTracked !== true) {
     return null;

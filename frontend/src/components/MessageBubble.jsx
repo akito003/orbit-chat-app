@@ -1,7 +1,18 @@
 import { useEffect, useRef } from "react";
 import { formatMessageTime } from "../lib/utils.js";
 import { getReceiptStatus } from "../lib/receiptStatus.js";
-import { Check, CheckCheck, Sparkles } from "lucide-react";
+import { getCallMessageDisplay, isCallMessage } from "../lib/callMessage.js";
+import { useAuthStore } from "../store/useAuthStore.js";
+import { useFriendStore } from "../store/useFriendStore.js";
+import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
+import {
+  Check,
+  CheckCheck,
+  Phone,
+  PhoneMissed,
+  PhoneOff,
+  Sparkles,
+} from "lucide-react";
 
 const RECEIPT_META = {
   sent: {
@@ -21,26 +32,116 @@ const RECEIPT_META = {
   },
 };
 
+const CALL_ICON_MAP = {
+  phone: Phone,
+  missed: PhoneMissed,
+  off: PhoneOff,
+};
+
+const CALL_TONE_CLASSES = {
+  default: "text-zinc-100 border-zinc-700/60 bg-zinc-900/90",
+  missed: "text-rose-300 border-rose-500/30 bg-rose-950/30",
+  muted: "text-zinc-300 border-zinc-700/60 bg-zinc-900/80",
+};
+
+const CallMessageBubble = ({ message, isOwn, selectedUser }) => {
+  const onlineUsers = useAuthStore((s) => s.onlineUsers);
+  const friends = useFriendStore((s) => s.friends);
+  const callStatus = useCallStore((s) => s.status);
+  const startVoiceCall = useCallStore((s) => s.startVoiceCall);
+
+  const { label, icon, tone } = getCallMessageDisplay(message, { isOwn });
+  const Icon = CALL_ICON_MAP[icon] || Phone;
+  const isAi = Boolean(selectedUser?.isAi);
+  const isFriend = !isAi && friends.some((f) => f._id === selectedUser?._id);
+  const isOnline = isFriend && onlineUsers.includes(selectedUser?._id);
+  const canCallBack =
+    isFriend &&
+    isOnline &&
+    (callStatus === CALL_STATES.IDLE || callStatus === CALL_STATES.ENDED);
+
+  return (
+    <div className="flex justify-center my-3" data-message-type="call">
+      <div
+        className={`inline-flex items-center gap-3 px-3.5 py-2 rounded-2xl border shadow-sm ${
+          CALL_TONE_CLASSES[tone] || CALL_TONE_CLASSES.default
+        }`}
+      >
+        <span
+          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+            tone === "missed"
+              ? "bg-rose-500/20 text-rose-300"
+              : "bg-zinc-800 text-zinc-200"
+          }`}
+        >
+          <Icon className="w-4 h-4" aria-hidden="true" />
+        </span>
+
+        <div className="min-w-0">
+          <p className="text-xs font-medium leading-tight">{label}</p>
+          <p className="text-[10px] text-zinc-500 font-mono mt-0.5">
+            {formatMessageTime(message.createdAt)}
+          </p>
+        </div>
+
+        {!isAi && selectedUser?._id && (
+          <button
+            type="button"
+            disabled={!canCallBack}
+            onClick={() => startVoiceCall(selectedUser)}
+            aria-label="Call back"
+            title={
+              !isFriend
+                ? "Connect as friends to call"
+                : !isOnline
+                ? "User is offline"
+                : !canCallBack
+                ? "Call already in progress"
+                : "Call back"
+            }
+            className="ml-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-600/30 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-indigo-600/20 shrink-0"
+          >
+            Call back
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const MessageBubble = ({ message, isOwn, selectedUser, onRegisterVisibility }) => {
   const bubbleRef = useRef(null);
-  const textContent = message.content || message.text || "";
-  const receiptStatus = getReceiptStatus(message, {
-    isOwn,
-    isAi: Boolean(selectedUser?.isAi),
-    selectedUser,
-  });
+  const callEntry = isCallMessage(message);
+  const textContent = message?.content || message?.text || "";
+  const receiptStatus = callEntry
+    ? null
+    : getReceiptStatus(message, {
+        isOwn,
+        isAi: Boolean(selectedUser?.isAi),
+        selectedUser,
+      });
   const receiptMeta = receiptStatus ? RECEIPT_META[receiptStatus] : null;
 
   useEffect(() => {
     const el = bubbleRef.current;
     const messageId = message?._id;
-    if (!onRegisterVisibility || !messageId || !el) return;
+    if (callEntry || !onRegisterVisibility || !messageId || !el) return;
 
     onRegisterVisibility(messageId, el);
     return () => {
       onRegisterVisibility(messageId, null);
     };
-  }, [message?._id, onRegisterVisibility]);
+  }, [callEntry, message?._id, onRegisterVisibility]);
+
+  if (callEntry) {
+    return (
+      <CallMessageBubble
+        message={message}
+        isOwn={isOwn}
+        selectedUser={selectedUser}
+      />
+    );
+  }
 
   return (
     <div

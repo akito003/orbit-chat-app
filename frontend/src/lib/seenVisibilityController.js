@@ -84,6 +84,7 @@ export function createSeenVisibilityController({
 
     const msg = messageById.get(messageId);
     if (!msg) return false;
+    if (msg.type === "call") return false;
     if (msg.receiptsTracked !== true) return false;
     if (msg.isAi || msg.senderId === TUESDAY_AI_ID || msg.receiverId === TUESDAY_AI_ID) {
       return false;

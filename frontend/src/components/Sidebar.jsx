@@ -10,6 +10,8 @@ import {
   Clock,
   Loader2,
   MessageSquare,
+  Phone,
+  PhoneMissed,
   Search,
   Sparkles,
   UserCheck,
@@ -20,11 +22,26 @@ import {
 import NewChatModal from "./NewChatModal.jsx";
 import FriendRequestsModal from "./FriendRequestsModal.jsx";
 import { TUESDAY_USER } from "../store/useAiStore.js";
+import { getCallSidebarPreview } from "../lib/callMessage.js";
 import { formatConversationTime } from "../lib/utils.js";
 
-function renderLastMessagePreview(lastMsg, emptyLabel) {
+function renderLastMessagePreview(lastMsg, emptyLabel, authUserId = null) {
   if (!lastMsg) {
     return <span className="text-zinc-600 italic">{emptyLabel}</span>;
+  }
+  const callPreview = getCallSidebarPreview(lastMsg, { authUserId });
+  if (callPreview) {
+    const CallIcon = callPreview.isMissed ? PhoneMissed : Phone;
+    return (
+      <span
+        className={`inline-flex items-center gap-1 ${
+          callPreview.isMissed ? "text-rose-400" : "text-zinc-400"
+        }`}
+      >
+        <CallIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>{callPreview.label}</span>
+      </span>
+    );
   }
   if (lastMsg.image && !lastMsg.text) {
     return (
@@ -56,6 +73,7 @@ const ConversationRow = ({
   unreadCount,
   lastMsg,
   emptyLabel,
+  authUserId,
   onSelect,
 }) => (
   <button
@@ -116,7 +134,7 @@ const ConversationRow = ({
             unreadCount > 0 ? "text-zinc-200 font-medium" : "text-zinc-500"
           }`}
         >
-          {renderLastMessagePreview(lastMsg, emptyLabel)}
+          {renderLastMessagePreview(lastMsg, emptyLabel, authUserId)}
         </p>
 
         {unreadCount > 0 && (
@@ -138,7 +156,7 @@ const Sidebar = () => {
     isUsersLoading,
     unreadCounts,
   } = useChatStore();
-  const { onlineUsers } = useAuthStore();
+  const { authUser, onlineUsers } = useAuthStore();
   const {
     friends,
     incomingRequests,
@@ -326,6 +344,7 @@ const Sidebar = () => {
                 ? "Online · Say hello"
                 : "Friend · Tap to chat"
             }
+            authUserId={authUser?._id || null}
             onSelect={setSelectedUser}
           />
         ))}
@@ -373,6 +392,7 @@ const Sidebar = () => {
             unreadCount={unreadCounts?.[user._id] || 0}
             lastMsg={user.lastMessage}
             emptyLabel="Conversation history"
+            authUserId={authUser?._id || null}
             onSelect={setSelectedUser}
           />
         ))}

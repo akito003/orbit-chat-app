@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { Mic, MicOff, PhoneOff, Volume2 } from "lucide-react";
 import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
 
 function formatCallDuration(totalSeconds) {
@@ -14,8 +14,10 @@ const CallScreen = () => {
   const peer = useCallStore((s) => s.peer);
   const isMuted = useCallStore((s) => s.isMuted);
   const durationSeconds = useCallStore((s) => s.durationSeconds);
+  const audioPlaybackBlocked = useCallStore((s) => s.audioPlaybackBlocked);
   const toggleMute = useCallStore((s) => s.toggleMute);
   const hangUp = useCallStore((s) => s.hangUp);
+  const enableRemoteAudio = useCallStore((s) => s.enableRemoteAudio);
 
   const isVisible =
     status === CALL_STATES.OUTGOING_RINGING ||
@@ -87,6 +89,19 @@ const CallScreen = () => {
             {statusText}
           </p>
         </div>
+
+        {audioPlaybackBlocked &&
+          (status === CALL_STATES.CONNECTING || status === CALL_STATES.ACTIVE) && (
+            <button
+              type="button"
+              onClick={enableRemoteAudio}
+              aria-label="Tap to enable audio"
+              className="mx-auto inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-amber-500/15 px-4 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/25 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-400"
+            >
+              <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Tap to enable audio
+            </button>
+          )}
 
         <div className="flex items-center justify-center gap-5 pt-2">
           <button

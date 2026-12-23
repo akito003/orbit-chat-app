@@ -1,12 +1,14 @@
 import crypto from "crypto";
 import mongoose from "mongoose";
 import { areUsersFriends } from "./friendship.js";
+import Message from "../models/message.model.js";
 
 const OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
 export const CALL_RING_TIMEOUT_MS = 30 * 1000;
 export const CALL_INVITE_RATE_LIMIT = 10;
 export const CALL_INVITE_WINDOW_MS = 60 * 1000;
 export const MAX_CALL_SIGNAL_BYTES = 16 * 1024;
+const MAX_RECORDED_CALL_IDS = 5000;
 const ALLOWED_CALL_MODES = new Set(["audio"]);
 
 function isValidObjectId(id) {
@@ -48,14 +50,94 @@ export function createCallManager(
     cleanupIntervalMs = 5 * 60 * 1000,
     now = () => Date.now(),
     generateCallId = () => crypto.randomUUID(),
+    MessageModel,
+    recordCallMessage,
   } = {}
 ) {
-  // Map<callId, { callId, callerId, calleeId, mode, status, createdAt, ringTimer }>
+  const hasInjectedMessageModel = MessageModel !== undefined;
+  const ResolvedMessageModel = hasInjectedMessageModel ? MessageModel : Message;
+
+  // Map<callId, { callId, callerId, calleeId, mode, status, createdAt, acceptedAt, ringTimer }>
   const activeCalls = new Map();
   // Map<userId, callId>
   const userActiveCall = new Map();
   // Map<userId, { count, resetAt }>
   const inviteAttempts = new Map();
+  // Bounded Set<callId> to ensure each call outcome is recorded at most once
+  const recordedCallIds = new Set();
+
+  function markCallRecorded(callId) {
+    if (!callId || recordedCallIds.has(callId)) return false;
+    recordedCallIds.add(callId);
+    while (recordedCallIds.size > MAX_RECORDED_CALL_IDS) {
+      const oldest = recordedCallIds.values().next().value;
+      if (oldest === undefined) break;
+      recordedCallIds.delete(oldest);
+    }
+    return true;
+  }
+
+  function computeDurationSeconds(call, endedAtMs = now()) {
+    if (!call || call.acceptedAt == null) return 0;
+    return Math.max(0, Math.floor((endedAtMs - call.acceptedAt) / 1000));
+  }
+
+  function recordCallOutcome(call, status) {
+    if (!call || !call.callId || !status) return Promise.resolve(null);
+    if (!markCallRecorded(call.callId)) return Promise.resolve(null);
+
+    const durationSeconds =
+      status === "completed" ? computeDurationSeconds(call, now()) : 0;
+
+    const payload = {
+      senderId: call.callerId,
+      receiverId: call.calleeId,
+      type: "call",
+      callId: call.callId,
+      call: {
+        mode: call.mode || "audio",
+        status,
+        durationSeconds,
+      },
+      receiptsTracked: false,
+    };
+
+    const persist = async () => {
+      let savedMessage = null;
+      if (typeof recordCallMessage === "function") {
+        savedMessage = await recordCallMessage(payload);
+      } else {
+        if (!ResolvedMessageModel) return null;
+        if (!hasInjectedMessageModel && mongoose.connection?.readyState !== 1) {
+          return null;
+        }
+        try {
+          if (typeof ResolvedMessageModel.create === "function") {
+            savedMessage = await ResolvedMessageModel.create(payload);
+          } else {
+            const doc = new ResolvedMessageModel(payload);
+            savedMessage = await doc.save();
+          }
+        } catch (err) {
+          if (err?.code === 11000) {
+            // Already persisted by another call path or instance
+            return null;
+          }
+          throw err;
+        }
+      }
+
+      if (!savedMessage) return null;
+      ioServer.to(call.callerId).emit("newMessage", savedMessage);
+      ioServer.to(call.calleeId).emit("newMessage", savedMessage);
+      return savedMessage;
+    };
+
+    return persist().catch((err) => {
+      console.error("Error recording call history message:", err?.message || "Unknown error");
+      return null;
+    });
+  }
 
   function pruneExpiredRateLimits(currentMs = now()) {
     for (const [uid, entry] of inviteAttempts.entries()) {
@@ -138,6 +220,7 @@ export function createCallManager(
     if (!call || call.status !== "ringing") return;
 
     cleanupCall(callId);
+    recordCallOutcome(call, "missed");
     ioServer.to(call.callerId).emit("call:ended", { callId, reason: "missed" });
     ioServer.to(call.calleeId).emit("call:ended", { callId, reason: "missed" });
   }
@@ -219,6 +302,7 @@ export function createCallManager(
       mode: "audio",
       status: "ringing",
       createdAt: now(),
+      acceptedAt: null,
       ringTimer,
     });
     userActiveCall.set(callerId, callId);
@@ -262,6 +346,7 @@ export function createCallManager(
       call.ringTimer = null;
     }
     call.status = "active";
+    call.acceptedAt = now();
 
     ioServer.to(call.callerId).emit("call:accepted", { callId });
     emitToUserOtherSockets(call.calleeId, socket.id, "call:handled", { callId });
@@ -287,6 +372,7 @@ export function createCallManager(
     }
 
     cleanupCall(callId);
+    recordCallOutcome(call, "rejected");
     ioServer.to(call.callerId).emit("call:rejected", { callId });
     emitToUserOtherSockets(call.calleeId, socket.id, "call:handled", { callId });
   }
@@ -311,6 +397,7 @@ export function createCallManager(
     }
 
     cleanupCall(callId);
+    recordCallOutcome(call, "cancelled");
     ioServer.to(call.calleeId).emit("call:cancelled", { callId });
   }
 
@@ -334,7 +421,14 @@ export function createCallManager(
     }
 
     const otherUserId = userId === call.callerId ? call.calleeId : call.callerId;
+    const outcomeStatus =
+      call.acceptedAt != null
+        ? "completed"
+        : userId === call.callerId
+        ? "cancelled"
+        : "rejected";
     cleanupCall(callId);
+    recordCallOutcome(call, outcomeStatus);
     ioServer.to(otherUserId).emit("call:ended", { callId, reason: "hangup" });
   }
 
@@ -390,6 +484,13 @@ export function createCallManager(
     if (!call) return;
 
     const otherUserId = uid === call.callerId ? call.calleeId : call.callerId;
+    const outcomeStatus =
+      call.acceptedAt != null
+        ? "completed"
+        : uid === call.callerId
+        ? "cancelled"
+        : "missed";
+    recordCallOutcome(call, outcomeStatus);
     ioServer.to(otherUserId).emit("call:ended", {
       callId,
       reason: "disconnected",
@@ -419,6 +520,8 @@ export function createCallManager(
     if (!matchesPair) return null;
 
     cleanupCall(callId);
+    const outcomeStatus = call.acceptedAt != null ? "completed" : "cancelled";
+    recordCallOutcome(call, outcomeStatus);
     ioServer.to(call.callerId).emit("call:ended", { callId, reason });
     ioServer.to(call.calleeId).emit("call:ended", { callId, reason });
     return callId;
@@ -448,6 +551,7 @@ export function createCallManager(
       cleanupCall(callId);
     }
     inviteAttempts.clear();
+    recordedCallIds.clear();
   }
 
   return {
@@ -456,6 +560,6 @@ export function createCallManager(
     endCallBetween,
     pruneExpiredRateLimits,
     destroy,
-    _state: { activeCalls, userActiveCall, inviteAttempts },
+    _state: { activeCalls, userActiveCall, inviteAttempts, recordedCallIds },
   };
 }

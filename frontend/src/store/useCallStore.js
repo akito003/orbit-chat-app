@@ -32,6 +32,7 @@ const INITIAL_CALL_STATE = {
   mode: "audio",
   isMuted: false,
   durationSeconds: 0,
+  audioPlaybackBlocked: false,
   endedReason: null,
   error: null,
 };
@@ -158,6 +159,7 @@ export const useCallStore = create((set, get) => {
 
     set({
       status: CALL_STATES.ENDED,
+      audioPlaybackBlocked: false,
       endedReason: reason || null,
       error: error || null,
       isMuted: false,
@@ -191,6 +193,11 @@ export const useCallStore = create((set, get) => {
         notify(message || "Call connection failed.");
         finishCall("failed", { error: message || "Call connection failed." });
       },
+      onAudioPlaybackStateChange: (callId, state) => {
+        const current = get();
+        if (callId && current.callId !== callId) return;
+        set({ audioPlaybackBlocked: Boolean(state?.blocked) });
+      },
     };
   }
 
@@ -207,6 +214,19 @@ export const useCallStore = create((set, get) => {
 
     registerAudioElement: (el) => {
       webrtcManager.registerAudioElement(el);
+    },
+
+    enableRemoteAudio: async () => {
+      try {
+        await ringtonePlayer.resume?.();
+      } catch {
+        // Ignore audio context resume failures
+      }
+      const res = await webrtcManager.enableRemoteAudio?.();
+      if (res?.ok) {
+        set({ audioPlaybackBlocked: false });
+      }
+      return res;
     },
 
     startVoiceCall: (peer) => {
@@ -237,6 +257,7 @@ export const useCallStore = create((set, get) => {
         mode: "audio",
         isMuted: false,
         durationSeconds: 0,
+        audioPlaybackBlocked: false,
         endedReason: null,
         error: null,
       });
@@ -392,6 +413,7 @@ export const useCallStore = create((set, get) => {
         mode: "audio",
         isMuted: false,
         durationSeconds: 0,
+        audioPlaybackBlocked: false,
         endedReason: null,
         error: null,
       });

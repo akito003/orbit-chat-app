@@ -100,23 +100,32 @@ function createFakeMediaEnv() {
     constructor(config) {
       this.config = config;
       this.connectionState = "new";
+      this.iceConnectionState = "new";
+      this.signalingState = "stable";
       this.remoteDescription = null;
       this.localDescription = null;
       this.addedTracks = [];
       this.addedCandidates = [];
+      this.callOrder = [];
       this.closed = false;
       this.onicecandidate = null;
+      this.oniceconnectionstatechange = null;
+      this.onsignalingstatechange = null;
       this.ontrack = null;
       this.onconnectionstatechange = null;
+      this.statsReports = [];
       peerConnections.push(this);
     }
     addTrack(track) {
+      this.callOrder.push({ action: "addTrack", kind: track.kind, enabled: track.enabled });
       this.addedTracks.push(track);
     }
     async createOffer() {
+      this.callOrder.push({ action: "createOffer" });
       return { type: "offer", sdp: "v=0-fake-offer" };
     }
     async createAnswer() {
+      this.callOrder.push({ action: "createAnswer" });
       return { type: "answer", sdp: "v=0-fake-answer" };
     }
     async setLocalDescription(desc) {
@@ -128,12 +137,23 @@ function createFakeMediaEnv() {
     async addIceCandidate(candidate) {
       this.addedCandidates.push(candidate);
     }
+    async getStats() {
+      return new Map(this.statsReports.map((r) => [r.id, r]));
+    }
     close() {
       this.closed = true;
     }
     setConnState(next) {
       this.connectionState = next;
       this.onconnectionstatechange?.();
+    }
+    setIceConnState(next) {
+      this.iceConnectionState = next;
+      this.oniceconnectionstatechange?.();
+    }
+    setSignalingState(next) {
+      this.signalingState = next;
+      this.onsignalingstatechange?.();
     }
   }
 
@@ -148,6 +168,7 @@ function createFakeMediaEnv() {
 function createRingtoneSpy() {
   let starts = 0;
   let stops = 0;
+  let resumes = 0;
   return {
     get starts() {
       return starts;
@@ -155,11 +176,18 @@ function createRingtoneSpy() {
     get stops() {
       return stops;
     },
+    get resumes() {
+      return resumes;
+    },
     start() {
       starts += 1;
     },
     stop() {
       stops += 1;
+    },
+    async resume() {
+      resumes += 1;
+      return true;
     },
   };
 }
@@ -174,6 +202,12 @@ async function runTests() {
     iceServers = [{ urls: "stun:stun.cloudflare.com:3478" }],
     forceTurnRelay = false,
     getUserMediaImpl,
+    getMediaStreamCtor,
+    debugEnabled = false,
+    debugLog,
+    statsIntervalMs = 2000,
+    playImpl,
+    resumeAudioContext,
   } = {}) {
     useCallStore.getState().unsubscribeFromCallEvents();
     useCallStore.getState().resetCallState();
@@ -182,13 +216,24 @@ async function runTests() {
     const ringtone = createRingtoneSpy();
     const errors = [];
     const infos = [];
+    const debugLogs = [];
     let iceFetchCount = 0;
 
     const audioEl = {
       srcObject: null,
-      playCalled: false,
+      muted: true,
+      volume: 0,
+      autoplay: false,
+      playsInline: false,
+      playCount: 0,
+      get playCalled() {
+        return this.playCount > 0;
+      },
       play() {
-        this.playCalled = true;
+        this.playCount += 1;
+        if (typeof playImpl === "function") {
+          return playImpl(this.playCount, this);
+        }
         return Promise.resolve();
       },
     };
@@ -200,7 +245,12 @@ async function runTests() {
       },
       getUserMediaFn: getUserMediaImpl || (async () => new env.FakeStream()),
       getPeerConnectionCtor: () => env.FakeRTCPeerConnection,
+      getMediaStreamCtor,
       forceTurnRelay: () => forceTurnRelay,
+      debugEnabled: () => debugEnabled,
+      debugLog: debugLog || ((label, details) => debugLogs.push({ label, details })),
+      statsIntervalMs,
+      resumeAudioContext,
     });
     manager.registerAudioElement(audioEl);
 
@@ -221,6 +271,7 @@ async function runTests() {
       ringtone,
       errors,
       infos,
+      debugLogs,
       socket,
       audioEl,
       getIceFetchCount: () => iceFetchCount,
@@ -615,11 +666,191 @@ async function runTests() {
       "IncomingCallModal and CallScreen expose required accessibility labels and statuses"
     );
     assert(
-      appSrc.includes("<audio ref={remoteAudioRef} autoPlay playsInline") &&
+      appSrc.includes("ref={remoteAudioRef}") &&
+        appSrc.includes("autoPlay") &&
+        appSrc.includes("playsInline") &&
+        appSrc.includes("useCallback") &&
         appSrc.includes("<IncomingCallModal />") &&
         appSrc.includes("<CallScreen />") &&
-        envExampleSrc.includes("VITE_FORCE_TURN_RELAY="),
-      "App mounts hidden <audio> + call overlays and frontend/.env.example lists VITE_FORCE_TURN_RELAY"
+        screenSrc.includes("Tap to enable audio") &&
+        envExampleSrc.includes("VITE_FORCE_TURN_RELAY=") &&
+        envExampleSrc.includes("VITE_CALL_DEBUG="),
+      "App mounts persistent hidden <audio> via callback ref, CallScreen has unlock button, and .env.example lists VITE_CALL_DEBUG"
+    );
+  }
+
+  // 6. Audio path fixes: track ordering, ontrack fallback, autoplay rejection, survival & diagnostics
+  console.log("\nTEST 6: Track ordering, ontrack fallback, play() rejection, survival & diagnostics");
+  {
+    // 6a. Caller track ordering: addTrack (enabled: true) strictly BEFORE createOffer
+    const ctxCallerOrder = setupTestEnv({ authUser: PEER_A });
+    useCallStore.getState().startVoiceCall(PEER_B);
+    ctxCallerOrder.socket.trigger("call:ringing", { callId: "call_ord_c" });
+    await useCallStore.getState().handleCallAccepted({ callId: "call_ord_c" });
+    const pcCaller = ctxCallerOrder.env.peerConnections[0];
+    const callerAddIdx = pcCaller.callOrder.findIndex((c) => c.action === "addTrack");
+    const callerOfferIdx = pcCaller.callOrder.findIndex((c) => c.action === "createOffer");
+    assert(
+      callerAddIdx !== -1 &&
+        callerOfferIdx !== -1 &&
+        callerAddIdx < callerOfferIdx &&
+        pcCaller.callOrder[callerAddIdx].enabled === true,
+      "Caller adds enabled local audio track BEFORE createOffer"
+    );
+
+    // 6b. Callee track ordering: addTrack (enabled: true) strictly BEFORE createAnswer
+    const ctxCalleeOrder = setupTestEnv({ authUser: PEER_B });
+    ctxCalleeOrder.socket.trigger("call:incoming", {
+      callId: "call_ord_in",
+      mode: "audio",
+      from: PEER_A,
+    });
+    await useCallStore.getState().acceptCall();
+    await useCallStore.getState().handleCallSignal({
+      callId: "call_ord_in",
+      data: { type: "offer", sdp: "v=0-caller-offer" },
+    });
+    const pcCallee = ctxCalleeOrder.env.peerConnections[0];
+    const calleeAddIdx = pcCallee.callOrder.findIndex((c) => c.action === "addTrack");
+    const calleeAnswerIdx = pcCallee.callOrder.findIndex((c) => c.action === "createAnswer");
+    assert(
+      calleeAddIdx !== -1 &&
+        calleeAnswerIdx !== -1 &&
+        calleeAddIdx < calleeAnswerIdx &&
+        pcCallee.callOrder[calleeAddIdx].enabled === true,
+      "Callee adds enabled local audio track BEFORE createAnswer"
+    );
+
+    // 6c. ontrack fallback when event.streams is missing -> builds new MediaStream([event.track])
+    class FakeMediaStream {
+      constructor(tracksArg) {
+        this.tracks = tracksArg;
+      }
+    }
+    const ctxFallback = setupTestEnv({
+      authUser: PEER_A,
+      getMediaStreamCtor: () => FakeMediaStream,
+    });
+    useCallStore.getState().startVoiceCall(PEER_B);
+    ctxFallback.socket.trigger("call:ringing", { callId: "call_fb" });
+    await useCallStore.getState().handleCallAccepted({ callId: "call_fb" });
+    const pcFb = ctxFallback.env.peerConnections[0];
+    const remoteTrack = { kind: "audio", enabled: true, muted: false, readyState: "live" };
+    pcFb.ontrack?.({ streams: [], track: remoteTrack });
+    assert(
+      ctxFallback.audioEl.srcObject instanceof FakeMediaStream &&
+        ctxFallback.audioEl.srcObject.tracks[0] === remoteTrack &&
+        ctxFallback.audioEl.muted === false &&
+        ctxFallback.audioEl.volume === 1 &&
+        ctxFallback.audioEl.autoplay === true &&
+        ctxFallback.audioEl.playsInline === true &&
+        ctxFallback.audioEl.playCalled,
+      "ontrack builds fallback MediaStream([event.track]), sets audio properties, and calls play()"
+    );
+
+    // Re-registering null then a fresh element re-attaches existing remoteStream without losing it
+    const savedStream = ctxFallback.audioEl.srcObject;
+    ctxFallback.manager.registerAudioElement(null);
+    const replacementEl = {
+      srcObject: null,
+      muted: true,
+      volume: 0,
+      autoplay: false,
+      playsInline: false,
+      playCount: 0,
+      play() {
+        this.playCount += 1;
+        return Promise.resolve();
+      },
+    };
+    ctxFallback.manager.registerAudioElement(replacementEl);
+    assert(
+      replacementEl.srcObject === savedStream &&
+        replacementEl.muted === false &&
+        replacementEl.volume === 1 &&
+        replacementEl.playCount === 1,
+      "Re-registering audio element preserves and re-attaches active remote stream"
+    );
+
+    // 6d. Autoplay play() rejection (NotAllowedError) -> audioPlaybackBlocked -> enableRemoteAudio()
+    let audioCtxResumed = 0;
+    let shouldBlockPlay = true;
+    const ctxAutoplay = setupTestEnv({
+      authUser: PEER_A,
+      resumeAudioContext: async () => {
+        audioCtxResumed += 1;
+      },
+      playImpl: () => {
+        if (shouldBlockPlay) {
+          const err = new Error("Autoplay blocked");
+          err.name = "NotAllowedError";
+          return Promise.reject(err);
+        }
+        return Promise.resolve();
+      },
+    });
+    useCallStore.getState().startVoiceCall(PEER_B);
+    ctxAutoplay.socket.trigger("call:ringing", { callId: "call_ap" });
+    await useCallStore.getState().handleCallAccepted({ callId: "call_ap" });
+    const pcAp = ctxAutoplay.env.peerConnections[0];
+    pcAp.ontrack?.({ streams: [{ id: "remote_ap" }] });
+    await new Promise((r) => setTimeout(r, 10));
+    assert(
+      useCallStore.getState().audioPlaybackBlocked === true,
+      "play() NotAllowedError sets audioPlaybackBlocked=true"
+    );
+
+    shouldBlockPlay = false;
+    const unlockRes = await useCallStore.getState().enableRemoteAudio();
+    assert(
+      unlockRes?.ok === true &&
+        useCallStore.getState().audioPlaybackBlocked === false &&
+        ctxAutoplay.ringtone.resumes === 1 &&
+        audioCtxResumed === 1 &&
+        ctxAutoplay.audioEl.playCount >= 2,
+      "enableRemoteAudio() calls play(), resumes Web Audio context, and clears blocked state"
+    );
+
+    // 6e. Debug diagnostics mode logs state changes, tracks, candidate pair type, and audio bytes without SDP
+    const ctxDebug = setupTestEnv({
+      authUser: PEER_A,
+      debugEnabled: true,
+      statsIntervalMs: 30,
+    });
+    useCallStore.getState().startVoiceCall(PEER_B);
+    ctxDebug.socket.trigger("call:ringing", { callId: "call_dbg" });
+    await useCallStore.getState().handleCallAccepted({ callId: "call_dbg" });
+    const pcDbg = ctxDebug.env.peerConnections[0];
+    pcDbg.statsReports = [
+      { id: "t1", type: "transport", selectedCandidatePairId: "cp1" },
+      { id: "cp1", type: "candidate-pair", localCandidateId: "lc1", remoteCandidateId: "rc1", state: "succeeded", selected: true },
+      { id: "lc1", type: "local-candidate", candidateType: "relay", ip: "198.51.100.1" },
+      { id: "rc1", type: "remote-candidate", candidateType: "srflx", ip: "203.0.113.2" },
+      { id: "in1", type: "inbound-rtp", kind: "audio", bytesReceived: 4096, packetsReceived: 120 },
+      { id: "out1", type: "outbound-rtp", kind: "audio", bytesSent: 2048, packetsSent: 60 },
+    ];
+    pcDbg.setSignalingState("have-local-offer");
+    pcDbg.setIceConnState("connected");
+    pcDbg.ontrack?.({
+      streams: [{ id: "remote_dbg" }],
+      track: { kind: "audio", enabled: true, muted: false, readyState: "live" },
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    const serializedLogs = JSON.stringify(ctxDebug.debugLogs);
+    const statsLog = ctxDebug.debugLogs.find((l) => l.label === "Call stats");
+    assert(
+      ctxDebug.debugLogs.some((l) => l.label === "Local track added") &&
+        ctxDebug.debugLogs.some((l) => l.label === "Remote track event") &&
+        ctxDebug.debugLogs.some((l) => l.label === "ICE connection state change") &&
+        ctxDebug.debugLogs.some((l) => l.label === "Signaling state change") &&
+        statsLog?.details?.candidatePair?.localType === "relay" &&
+        statsLog?.details?.candidatePair?.remoteType === "srflx" &&
+        statsLog?.details?.inboundAudio?.bytesReceived === 4096 &&
+        statsLog?.details?.outboundAudio?.bytesSent === 2048 &&
+        !serializedLogs.includes("v=0-") &&
+        !serializedLogs.includes("198.51.100.1") &&
+        !serializedLogs.includes("203.0.113.2"),
+      "Debug mode logs ICE/signaling/track events, candidate pair type, and audio bytes without SDP or IPs"
     );
   }
 

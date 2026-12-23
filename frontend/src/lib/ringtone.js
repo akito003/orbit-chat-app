@@ -80,5 +80,18 @@ export function createRingtonePlayer() {
     }
   }
 
-  return { start, stop };
+  async function resume() {
+    if (!audioCtx || audioCtx.state === "closed") return false;
+    if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+      try {
+        await audioCtx.resume();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return audioCtx.state === "running";
+  }
+
+  return { start, stop, resume };
 }

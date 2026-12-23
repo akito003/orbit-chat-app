@@ -1,6 +1,35 @@
 import mongoose from "mongoose";
 
 export const MAX_MESSAGE_TEXT_LENGTH = 4000;
+export const MESSAGE_TYPES = Object.freeze(["text", "call"]);
+export const CALL_MESSAGE_STATUSES = Object.freeze([
+  "completed",
+  "missed",
+  "rejected",
+  "cancelled",
+]);
+
+const callInfoSchema = new mongoose.Schema(
+  {
+    mode: {
+      type: String,
+      enum: ["audio"],
+      default: "audio",
+      required: true,
+    },
+    status: {
+      type: String,
+      enum: CALL_MESSAGE_STATUSES,
+      required: true,
+    },
+    durationSeconds: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+  },
+  { _id: false }
+);
 
 const messageSchema = new mongoose.Schema(
   {
@@ -14,6 +43,11 @@ const messageSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
+    type: {
+      type: String,
+      enum: MESSAGE_TYPES,
+      default: "text",
+    },
     text: {
       type: String,
       maxlength: [MAX_MESSAGE_TEXT_LENGTH, "Message cannot exceed 4000 characters"],
@@ -23,6 +57,30 @@ const messageSchema = new mongoose.Schema(
     },
     video: {
       type: String,
+    },
+    call: {
+      type: callInfoSchema,
+      default: undefined,
+      required: [
+        function () {
+          return this.type === "call";
+        },
+        "Call metadata with status is required for call messages",
+      ],
+      validate: {
+        validator(value) {
+          if (this.type === "call") {
+            return Boolean(value && value.status);
+          }
+          return value === undefined || value === null;
+        },
+        message: "Call metadata is only allowed when message type is 'call'",
+      },
+    },
+    callId: {
+      type: String,
+      unique: true,
+      sparse: true,
     },
     uploadId: {
       type: String,
