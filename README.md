@@ -1,6 +1,6 @@
-# Pulse — Real-Time Chat Application
+# Orbit — Real-Time Chat Application
 
-**Pulse** is a full-stack real-time messaging web application built with React 19, Vite, Tailwind CSS v4, Zustand, Express 5, MongoDB/Mongoose, Socket.IO, Clerk authentication, Cloudinary signed media uploads, and Gemini AI ("Tuesday").
+**Orbit** is a full-stack real-time messaging web application built with React 19, Vite, Tailwind CSS v4, Zustand, Express 5, MongoDB/Mongoose, Socket.IO, Clerk authentication, Cloudinary signed media uploads, and Gemini AI ("Tuesday").
 
 ---
 
@@ -128,7 +128,7 @@ npm --prefix frontend run build
 
 ## Deploy with Docker
 
-Pulse builds as a single container serving the Express API, Socket.IO, and built Vite SPA (`frontend/dist` copied to `./public`).
+Orbit builds as a single container serving the Express API, Socket.IO, and built Vite SPA (`frontend/dist` copied to `./public`).
 
 - **Build-time argument:** `VITE_CLERK_PUBLISHABLE_KEY` (`VITE_API_BASE_URL` is intentionally empty for same-origin serving).
 - **Runtime environment variables:** `MONGODB_URI`, `PORT`, `NODE_ENV`, `TRUST_PROXY`, `CORS_ORIGIN`, `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_JWT_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GEMINI_API_KEY`, `GEMINI_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_THINKING_LEVEL`.

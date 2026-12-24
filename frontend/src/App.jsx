@@ -6,6 +6,7 @@ import { useAuthStore } from "./store/useAuthStore.js";
 import { useChatStore } from "./store/useChatStore.js";
 import { useFriendStore } from "./store/useFriendStore.js";
 import { CALL_STATES, useCallStore } from "./store/useCallStore.js";
+import { APP_NAME } from "./lib/brand.js";
 import { setAuthTokenGetter } from "./lib/axios.js";
 import Navbar from "./components/Navbar.jsx";
 import IncomingCallModal from "./components/IncomingCallModal.jsx";
@@ -117,7 +118,7 @@ function App() {
         <div className="flex flex-col items-center justify-center h-screen bg-zinc-950 text-zinc-400 gap-3">
           <Loader2 className="w-9 h-9 text-indigo-500 animate-spin" />
           <p className="text-xs font-mono tracking-wider uppercase text-zinc-500">
-            Connecting to Pulse...
+            Connecting to {APP_NAME}...
           </p>
         </div>
       ) : (

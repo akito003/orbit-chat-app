@@ -10,6 +10,7 @@ import {
   submitClientTrustCode,
 } from "../lib/clerkLoginFlow.js";
 import { prefersReducedMotion, staggerList } from "../lib/motion.js";
+import { APP_NAME } from "../lib/brand.js";
 import { AuthOtpStep, AuthShell } from "../components/auth/index.js";
 import GoogleIcon from "../components/GoogleIcon.jsx";
 import { Button, TextField } from "../components/ui/index.js";
@@ -327,7 +328,7 @@ const LoginPage = () => {
 
   return (
     <AuthShell
-      heroTitle="Pulse"
+      heroTitle={APP_NAME}
       heroSubtitle="FAST, PRIVATE MESSAGING — BUILT FOR REAL CONVERSATIONS."
       formCardRef={formCardRef}
     >
@@ -345,7 +346,7 @@ const LoginPage = () => {
         <p className="text-sm text-muted">
           {pendingVerification
             ? `Enter the code sent to ${verificationTarget}`
-            : "Sign in to continue to Pulse."}
+            : `Sign in to continue to ${APP_NAME}.`}
         </p>
       </div>
 

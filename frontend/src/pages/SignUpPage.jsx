@@ -7,6 +7,7 @@ import {
   prefersReducedMotion,
   staggerList,
 } from "../lib/motion.js";
+import { APP_NAME } from "../lib/brand.js";
 import {
   AuthOtpStep,
   AuthShell,
@@ -289,7 +290,7 @@ const SignUpPage = () => {
 
   return (
     <AuthShell
-      heroTitle="Pulse"
+      heroTitle={APP_NAME}
       heroSubtitle="FAST, PRIVATE MESSAGING — BUILT FOR REAL CONVERSATIONS."
       formCardRef={formCardRef}
     >
@@ -311,7 +312,7 @@ const SignUpPage = () => {
           </div>
 
           <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-text">
-            {pendingVerification ? "Check your email" : "Join Pulse"}
+            {pendingVerification ? "Check your email" : `Join ${APP_NAME}`}
           </h2>
 
           <p className="text-sm text-muted">
@@ -500,7 +501,7 @@ const SignUpPage = () => {
         {/* 7. Link to sign in */}
         <div data-form-stagger className="pt-1 text-center">
           <p className="text-xs text-muted">
-            Already on Pulse?{" "}
+            Already on {APP_NAME}?{" "}
             <Link
               to="/login"
               className="inline-flex min-h-[44px] items-center font-medium text-acid hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid rounded-md px-1"

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import mongoose from "mongoose";
 import { areUsersFriends } from "./friendship.js";
 import Message from "../models/message.model.js";
+import { DEFAULT_USER_DISPLAY_NAME } from "../config/brand.js";
 
 const OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
 export const CALL_RING_TIMEOUT_MS = 30 * 1000;
@@ -310,7 +311,7 @@ export function createCallManager(
 
     const from = {
       _id: callerId,
-      fullName: socket.user?.fullName || "Pulse User",
+      fullName: socket.user?.fullName || DEFAULT_USER_DISPLAY_NAME,
       profilePic: socket.user?.profilePic || "",
     };
 

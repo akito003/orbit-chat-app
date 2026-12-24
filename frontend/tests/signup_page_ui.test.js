@@ -112,12 +112,12 @@ async function runTests() {
     const loginLinkIdx = html.indexOf('href="/login"');
 
     assert(
-      html.includes("Join Pulse") &&
+      html.includes("Join Orbit") &&
         html.includes("CREATE ACCOUNT") &&
         html.includes("min-h-dvh") &&
         html.includes("overflow-x-hidden") &&
         html.includes("glass"),
-      "SignUpPage renders 'Join Pulse', 'CREATE ACCOUNT' tag, min-h-dvh AuthShell, and GlassPanel"
+      "SignUpPage renders 'Join Orbit', 'CREATE ACCOUNT' tag, min-h-dvh AuthShell, and GlassPanel"
     );
 
     assert(
@@ -150,7 +150,7 @@ async function runTests() {
     assert(
       html.includes("bg-acid") &&
         html.includes("shadow-[4px_4px_0_0_#8B5CF6]") &&
-        html.includes("Already on Pulse?") &&
+        html.includes("Already on Orbit?") &&
         html.includes("Sign in"),
       "Create account uses acid fill with 4px 4px 0 violet hard shadow and links to /login"
     );
@@ -245,7 +245,7 @@ async function runTests() {
       )
     );
     assert(
-      loginHtml.includes("Pulse") &&
+      loginHtml.includes("Orbit") &&
         loginHtml.includes("Welcome back") &&
         loginHtml.includes('id="login-email"') &&
         loginHtml.includes('id="login-password"') &&

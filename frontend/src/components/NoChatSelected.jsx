@@ -1,4 +1,5 @@
 import { Zap } from "lucide-react";
+import { APP_NAME } from "../lib/brand.js";
 
 const NoChatSelected = () => {
   return (
@@ -15,7 +16,7 @@ const NoChatSelected = () => {
 
         {/* Welcome text */}
         <h2 className="text-2xl font-bold text-zinc-100 tracking-tight">
-          Welcome to Pulse
+          Welcome to {APP_NAME}
         </h2>
         <p className="text-zinc-400 text-sm leading-relaxed">
           Select a contact from the sidebar to start a real-time conversation or share photos seamlessly.

@@ -1,5 +1,6 @@
 import User from "../models/user.model.js";
 import { createClerkClient } from "@clerk/express";
+import { DEFAULT_USER_DISPLAY_NAME } from "../config/brand.js";
 
 let clerkClientInstance = null;
 
@@ -76,11 +77,11 @@ export async function resolveOrCreateMongoUser(clerkUserId, hints = null, UserMo
     clerkUser?.fullName ||
     clerkUser?.username ||
     primaryEmail.split("@")[0] ||
-    "Pulse User";
+    DEFAULT_USER_DISPLAY_NAME;
 
   const profilePic = clerkUser?.imageUrl || clerkUser?.profilePic || "";
 
-  // 3. Safe Account Migration & Linking for existing Pulse users:
+  // 3. Safe Account Migration & Linking for existing users:
   // Check if an unlinked user already exists with this email
   const existingByEmail = await UserModel.findOne({ email: primaryEmail });
   if (existingByEmail) {

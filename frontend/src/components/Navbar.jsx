@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useClerk } from "@clerk/react";
+import { APP_NAME } from "../lib/brand.js";
 import { LogOut, Zap } from "lucide-react";
 
 const Navbar = () => {
@@ -31,7 +32,7 @@ const Navbar = () => {
                 <Zap className="w-5 h-5 text-white fill-white" />
               </div>
               <span className="text-lg font-bold tracking-tight bg-gradient-to-r from-zinc-100 to-zinc-400 bg-clip-text text-transparent">
-                Pulse
+                {APP_NAME}
               </span>
             </Link>
           </div>

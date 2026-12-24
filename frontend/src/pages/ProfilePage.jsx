@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuthStore } from "../store/useAuthStore.js";
+import { DEFAULT_USER_DISPLAY_NAME } from "../lib/brand.js";
 import { useUser } from "@clerk/react";
 import { Camera, Mail, User, Calendar, ShieldCheck, ArrowLeft, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -37,7 +38,7 @@ const ProfilePage = () => {
     };
   };
 
-  const displayName = clerkUser?.fullName || authUser?.fullName || "Pulse User";
+  const displayName = clerkUser?.fullName || authUser?.fullName || DEFAULT_USER_DISPLAY_NAME;
   const displayEmail = clerkUser?.primaryEmailAddress?.emailAddress || authUser?.email || "";
 
   return (

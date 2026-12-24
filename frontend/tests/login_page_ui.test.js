@@ -81,12 +81,12 @@ async function runTests() {
 
     const panelHtml = renderToStaticMarkup(
       React.createElement(AuthImagePanel, {
-        title: "Pulse",
+        title: "Orbit",
         subtitle: "FAST, PRIVATE MESSAGING — BUILT FOR REAL CONVERSATIONS.",
       })
     );
     assert(
-      panelHtml.includes("Pulse") &&
+      panelHtml.includes("Orbit") &&
         panelHtml.includes("font-display") &&
         panelHtml.includes("font-mono") &&
         panelHtml.includes("<svg") &&
@@ -95,7 +95,7 @@ async function runTests() {
         panelHtml.includes("rounded-br-[6px]") &&
         panelHtml.includes("rounded-t-[22px]") &&
         panelHtml.includes("data-typing-dot"),
-      "AuthImagePanel renders Pulse wordmark, SVG pulse line, 3 adaptive-corner sample bubbles, and typing dots"
+      "AuthImagePanel renders Orbit wordmark, SVG pulse line, 3 adaptive-corner sample bubbles, and typing dots"
     );
 
     const loginHtml = renderToStaticMarkup(

@@ -5,13 +5,14 @@ import {
   prefersReducedMotion,
   staggerList,
 } from "../lib/motion.js";
+import { APP_NAME } from "../lib/brand.js";
 import { CheckCheck } from "lucide-react";
 
 const PULSE_PATH =
   "M0 44 H110 L132 44 L148 14 L168 74 L188 22 L206 54 L222 44 H320 L342 44 L356 26 L372 62 L386 44 H520";
 
 const AuthImagePanel = ({
-  title = "Pulse",
+  title = APP_NAME,
   subtitle = "REAL-TIME · ENCRYPTED · ZERO NOISE",
   showSamples = true,
 }) => {
@@ -98,7 +99,7 @@ const AuthImagePanel = ({
   return (
     <section
       ref={containerRef}
-      aria-label="Pulse overview"
+      aria-label={`${APP_NAME} overview`}
       className="flex flex-col justify-center gap-6 lg:gap-8 w-full min-w-0"
     >
       {/* Wordmark & Mono Microcopy */}

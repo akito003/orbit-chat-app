@@ -1,11 +1,12 @@
 import AuthImagePanel from "../AuthImagePanel.jsx";
+import { APP_NAME } from "../../lib/brand.js";
 import { GlassPanel } from "../ui/index.js";
 
 const GRAIN_SVG_URI =
   "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")";
 
 const AuthShell = ({
-  heroTitle = "Pulse",
+  heroTitle = APP_NAME,
   heroSubtitle = "FAST, PRIVATE MESSAGING — BUILT FOR REAL CONVERSATIONS.",
   showSamples = true,
   formCardRef,

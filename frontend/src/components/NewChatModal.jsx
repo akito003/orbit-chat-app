@@ -3,6 +3,7 @@ import { useChatStore } from "../store/useChatStore.js";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
 import ModalDialog from "./ModalDialog.jsx";
+import { APP_NAME } from "../lib/brand.js";
 import {
   AlertCircle,
   Check,
@@ -78,7 +79,7 @@ const NewChatModal = ({ isOpen, onClose }) => {
                 Discover People
               </h1>
               <p className="text-xs text-zinc-400">
-                Find people on Pulse and send friend requests
+                Find people on {APP_NAME} and send friend requests
               </p>
             </div>
           </div>
@@ -152,7 +153,7 @@ const NewChatModal = ({ isOpen, onClose }) => {
               <p className="text-xs text-zinc-500 mt-1 max-w-xs">
                 {searchQuery.trim()
                   ? `No user matching "${searchQuery}" was found. Try a different name.`
-                  : "Other registered Pulse users will appear here so you can connect."}
+                  : `Other registered ${APP_NAME} users will appear here so you can connect.`}
               </p>
             </div>
           ) : (
