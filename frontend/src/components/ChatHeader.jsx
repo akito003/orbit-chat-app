@@ -6,6 +6,7 @@ import { useFriendStore } from "../store/useFriendStore.js";
 import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
 import { getChatHeaderStatus } from "../lib/chatBubbles.js";
 import ModalDialog from "./ModalDialog.jsx";
+import StatusChip from "./StatusChip.jsx";
 import {
   ArrowLeft,
   Check,
@@ -47,7 +48,13 @@ const ChatHeader = () => {
   const [isUnfriendModalOpen, setIsUnfriendModalOpen] = useState(false);
 
   const isAi = selectedUser?.isAi;
-  const isFriend = !isAi && friends.some((f) => f._id === selectedUser?._id);
+  const matchedFriend = !isAi
+    ? friends.find((f) => f._id === selectedUser?._id) || null
+    : null;
+  const isFriend = Boolean(matchedFriend);
+  const activeStatus = isFriend
+    ? matchedFriend?.status ?? selectedUser?.status ?? null
+    : null;
   const isOnline = isFriend && onlineUsers.includes(selectedUser?._id);
   const isTyping = Boolean(
     isAi
@@ -149,18 +156,19 @@ const ChatHeader = () => {
                 </span>
               )}
             </div>
-            <p
-              data-header-status
-              className={`font-mono text-[11px] leading-tight mt-0.5 ${
-                STATUS_TONE_CLASS[headerStatus.tone] || STATUS_TONE_CLASS.muted
-              }`}
-            >
-              {isTyping ? (
-                headerStatus.text
-              ) : (
-                headerStatus.text
+            <div className="flex items-center gap-2 mt-0.5 min-w-0 flex-wrap">
+              <p
+                data-header-status
+                className={`font-mono text-[11px] leading-tight shrink-0 ${
+                  STATUS_TONE_CLASS[headerStatus.tone] || STATUS_TONE_CLASS.muted
+                }`}
+              >
+                {headerStatus.text}
+              </p>
+              {isFriend && activeStatus && (
+                <StatusChip status={activeStatus} compact />
               )}
-            </p>
+            </div>
           </div>
         </div>
 

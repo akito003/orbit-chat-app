@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { axiosInstance } from "../lib/axios.js";
 import { useAuthStore } from "./useAuthStore.js";
 import { useChatStore } from "./useChatStore.js";
+import { isStatusActive } from "../lib/status.js";
 
 function sortFriendsByName(list = []) {
   return [...list].sort((a, b) =>
@@ -45,6 +46,42 @@ let activeFriendConnectErrorSocket = null;
 let activeFriendConnectErrorHandler = null;
 let wasFriendSocketDisconnected = false;
 let hadFriendConnectError = false;
+const statusExpiryTimers = new Map();
+
+function clearStatusExpiryTimer(userId) {
+  if (!userId) return;
+  const existing = statusExpiryTimers.get(userId);
+  if (existing) {
+    clearTimeout(existing);
+    statusExpiryTimers.delete(userId);
+  }
+}
+
+function clearAllStatusExpiryTimers() {
+  for (const timer of statusExpiryTimers.values()) {
+    clearTimeout(timer);
+  }
+  statusExpiryTimers.clear();
+}
+
+function scheduleStatusExpiry(userId, status, onExpire) {
+  clearStatusExpiryTimer(userId);
+  if (!userId || !isStatusActive(status)) return;
+
+  const expiresMs = new Date(status.expiresAt).getTime();
+  const remainingMs = expiresMs - Date.now();
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return;
+
+  const delayMs = Math.min(remainingMs + 50, 2_147_483_647);
+  const timer = setTimeout(() => {
+    statusExpiryTimers.delete(userId);
+    onExpire(userId);
+  }, delayMs);
+  if (typeof timer.unref === "function") {
+    timer.unref();
+  }
+  statusExpiryTimers.set(userId, timer);
+}
 
 export const useFriendStore = create((set, get) => ({
   friends: [],
@@ -55,6 +92,7 @@ export const useFriendStore = create((set, get) => ({
   isFriendsLoading: false,
   isRequestsLoading: false,
   isDiscoverLoading: false,
+  isUpdatingStatus: false,
   actionLoading: {},
   error: null,
 
@@ -70,7 +108,15 @@ export const useFriendStore = create((set, get) => ({
         return;
       }
       const unique = dedupeById(res.data || []);
-      set({ friends: sortFriendsByName(unique) });
+      const sortedFriends = sortFriendsByName(unique);
+      set({ friends: sortedFriends });
+      for (const friend of sortedFriends) {
+        if (friend?._id && friend.status) {
+          scheduleStatusExpiry(friend._id, friend.status, (id) =>
+            get().applyStatusUpdate(id, null)
+          );
+        }
+      }
     } catch (error) {
       const message = error.response?.data?.message || "Failed to load friends";
       if (!silent) {
@@ -124,8 +170,16 @@ export const useFriendStore = create((set, get) => ({
       const res = await axiosInstance.get("/friends/discover", {
         params: trimmed ? { q: trimmed } : {},
       });
-      set({ discoverResults: res.data || [] });
-      return res.data || [];
+      const list = res.data || [];
+      set({ discoverResults: list });
+      for (const user of list) {
+        if (user?._id && user.relationshipState === "accepted" && user.status) {
+          scheduleStatusExpiry(user._id, user.status, (id) =>
+            get().applyStatusUpdate(id, null)
+          );
+        }
+      }
+      return list;
     } catch (error) {
       const message = error.response?.data?.message || "Failed to search users";
       set({ error: message });
@@ -593,6 +647,7 @@ export const useFriendStore = create((set, get) => ({
     if (!peerId) return;
 
     useChatStore.getState().clearTypingForUser(peerId);
+    clearStatusExpiryTimer(peerId);
 
     set((state) => ({
       friends: state.friends.filter((f) => f._id !== peerId),
@@ -600,8 +655,115 @@ export const useFriendStore = create((set, get) => ({
         relationshipState: "none",
         requestId: null,
         isOnline: false,
+        status: null,
       }),
     }));
+
+    useChatStore.setState((state) => {
+      const nextUsers = state.users.map((u) =>
+        u._id === peerId ? { ...u, status: null } : u
+      );
+      const nextSelected =
+        state.selectedUser?._id === peerId
+          ? { ...state.selectedUser, status: null }
+          : state.selectedUser;
+      return { users: nextUsers, selectedUser: nextSelected };
+    });
+  },
+
+  applyStatusUpdate: (userId, rawStatus) => {
+    if (!userId) return;
+    const nextStatus = isStatusActive(rawStatus) ? rawStatus : null;
+
+    if (nextStatus) {
+      scheduleStatusExpiry(userId, nextStatus, (expiredUserId) => {
+        get().applyStatusUpdate(expiredUserId, null);
+      });
+    } else {
+      clearStatusExpiryTimer(userId);
+    }
+
+    const currentAuthUser = useAuthStore.getState().authUser;
+    if (currentAuthUser?._id === userId) {
+      useAuthStore.setState({
+        authUser: { ...currentAuthUser, status: nextStatus },
+      });
+    }
+
+    set((state) => ({
+      friends: state.friends.map((f) =>
+        f._id === userId ? { ...f, status: nextStatus } : f
+      ),
+      discoverResults: state.discoverResults.map((u) =>
+        u._id === userId && u.relationshipState === "accepted"
+          ? { ...u, status: nextStatus }
+          : u
+      ),
+    }));
+
+    useChatStore.setState((state) => {
+      let usersChanged = false;
+      const nextUsers = state.users.map((u) => {
+        if (u._id === userId) {
+          usersChanged = true;
+          return { ...u, status: nextStatus };
+        }
+        return u;
+      });
+      const selectedChanged = state.selectedUser?._id === userId;
+      if (!usersChanged && !selectedChanged) return state;
+      return {
+        ...(usersChanged ? { users: nextUsers } : {}),
+        ...(selectedChanged
+          ? { selectedUser: { ...state.selectedUser, status: nextStatus } }
+          : {}),
+      };
+    });
+  },
+
+  handleStatusUpdate: (payload, sourceSocket = null) => {
+    if (!payload || !payload.userId) return;
+    if (sourceSocket && useAuthStore.getState().socket !== sourceSocket) return;
+    get().applyStatusUpdate(payload.userId, payload.status ?? null);
+  },
+
+  setUserStatus: async (payload) => {
+    set({ isUpdatingStatus: true });
+    try {
+      const res = await axiosInstance.put("/status", payload);
+      const savedStatus = res.data?.status || null;
+      const myId = useAuthStore.getState().authUser?._id;
+      if (myId) {
+        get().applyStatusUpdate(myId, savedStatus);
+      }
+      toast.success("Status updated");
+      return savedStatus;
+    } catch (error) {
+      const message = error.response?.data?.message || "Failed to update status";
+      toast.error(message);
+      return null;
+    } finally {
+      set({ isUpdatingStatus: false });
+    }
+  },
+
+  clearUserStatus: async () => {
+    set({ isUpdatingStatus: true });
+    try {
+      await axiosInstance.delete("/status");
+      const myId = useAuthStore.getState().authUser?._id;
+      if (myId) {
+        get().applyStatusUpdate(myId, null);
+      }
+      toast.success("Status cleared");
+      return true;
+    } catch (error) {
+      const message = error.response?.data?.message || "Failed to clear status";
+      toast.error(message);
+      return false;
+    } finally {
+      set({ isUpdatingStatus: false });
+    }
   },
 
   subscribeToFriendEvents: () => {
@@ -613,6 +775,7 @@ export const useFriendStore = create((set, get) => ({
     socket.off("friend:request_rejected");
     socket.off("friend:request_cancelled");
     socket.off("friend:removed");
+    socket.off("status:update");
 
     if (activeFriendConnectSocket && activeFriendConnectHandler) {
       activeFriendConnectSocket.off("connect", activeFriendConnectHandler);
@@ -673,6 +836,9 @@ export const useFriendStore = create((set, get) => ({
     socket.on("friend:removed", (payload) => {
       get().handleFriendRemoved(payload, socket);
     });
+    socket.on("status:update", (payload) => {
+      get().handleStatusUpdate(payload, socket);
+    });
   },
 
   unsubscribeFromFriendEvents: () => {
@@ -683,6 +849,7 @@ export const useFriendStore = create((set, get) => ({
       socket.off("friend:request_rejected");
       socket.off("friend:request_cancelled");
       socket.off("friend:removed");
+      socket.off("status:update");
     }
     if (activeFriendConnectSocket && activeFriendConnectHandler) {
       activeFriendConnectSocket.off("connect", activeFriendConnectHandler);
@@ -706,6 +873,7 @@ export const useFriendStore = create((set, get) => ({
   clearFriendState: () => {
     wasFriendSocketDisconnected = false;
     hadFriendConnectError = false;
+    clearAllStatusExpiryTimers();
     set({
       friends: [],
       incomingRequests: [],
@@ -715,6 +883,7 @@ export const useFriendStore = create((set, get) => ({
       isFriendsLoading: false,
       isRequestsLoading: false,
       isDiscoverLoading: false,
+      isUpdatingStatus: false,
       actionLoading: {},
       error: null,
     });

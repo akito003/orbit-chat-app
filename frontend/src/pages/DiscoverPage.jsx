@@ -1,25 +1,45 @@
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Compass, UserCheck, Users } from "lucide-react";
+import { Compass, SmilePlus, Sparkles, UserCheck, Users } from "lucide-react";
+import { useAuthStore } from "../store/useAuthStore.js";
 import { useChatStore } from "../store/useChatStore.js";
+import { useFriendStore } from "../store/useFriendStore.js";
 import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { shouldShowMobileBottomPill } from "../lib/homeShell.js";
+import { getFriendsWithActiveStatus, isStatusActive } from "../lib/status.js";
 import OrbitRail from "../components/OrbitRail.jsx";
 import MobileBottomPill from "../components/MobileBottomPill.jsx";
 import ConnectionBanner from "../components/ConnectionBanner.jsx";
 import DiscoverPeoplePanel from "../components/DiscoverPeoplePanel.jsx";
 import FriendRequestsPanel from "../components/FriendRequestsPanel.jsx";
+import StatusChip from "../components/StatusChip.jsx";
+import SetStatusModal from "../components/SetStatusModal.jsx";
 import { APP_NAME } from "../lib/brand.js";
 
 const DiscoverPage = () => {
   const navigate = useNavigate();
+  const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
+
+  const authUser = useAuthStore((s) => s.authUser);
+  const onlineUsers = useAuthStore((s) => s.onlineUsers);
   const startConversationWithUser = useChatStore(
     (s) => s.startConversationWithUser
   );
+  const friends = useFriendStore((s) => s.friends);
+
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const showMobilePill = shouldShowMobileBottomPill({
     isDesktop,
     hasSelectedUser: false,
   });
+
+  const activeFriendsStatuses = useMemo(
+    () => getFriendsWithActiveStatus(friends),
+    [friends]
+  );
+
+  const myStatus = authUser?.status || null;
+  const hasMyStatus = isStatusActive(myStatus);
 
   const handleMessageFriend = (user) => {
     startConversationWithUser(user);
@@ -47,11 +67,126 @@ const DiscoverPage = () => {
                 Discover
               </h1>
               <p className="text-sm text-muted">
-                Find people to connect with and manage your friend requests.
+                Share what you are up to, find people to connect with, and manage friend requests.
               </p>
             </header>
 
-            {/* Structured sections (future stories/status sections can sit directly above these) */}
+            {/* Your status row */}
+            <section
+              aria-labelledby="discover-your-status-heading"
+              data-your-status-section
+              className="rounded-2xl bg-surface/85 border border-rim px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-1">
+                <h2
+                  id="discover-your-status-heading"
+                  className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted"
+                >
+                  Your status
+                </h2>
+                {hasMyStatus ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <StatusChip status={myStatus} />
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted">
+                    Share a quick emoji or note with your accepted friends.
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsStatusModalOpen(true)}
+                aria-label={hasMyStatus ? "Edit your status" : "Set status"}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-violet-button hover:bg-violet text-white px-4 py-2 text-xs font-medium shadow-hard transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+              >
+                <SmilePlus className="w-4 h-4" aria-hidden="true" />
+                <span>{hasMyStatus ? "Edit status" : "Set status"}</span>
+              </button>
+            </section>
+
+            {/* Friends' status section */}
+            <section
+              aria-labelledby="discover-friends-status-heading"
+              data-friends-status-section
+              className="rounded-2xl bg-surface/85 border border-rim overflow-hidden"
+            >
+              <div className="px-4 py-3.5 border-b border-rim flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-violet/15 border border-violet/30 flex items-center justify-center">
+                    <Sparkles className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2
+                      id="discover-friends-status-heading"
+                      className="text-sm font-semibold text-text"
+                    >
+                      Friends&apos; status
+                    </h2>
+                    <p className="text-xs text-muted">
+                      Active updates from your friends, most recent first
+                    </p>
+                  </div>
+                </div>
+                {activeFriendsStatuses.length > 0 && (
+                  <span className="font-mono text-[11px] text-muted">
+                    {activeFriendsStatuses.length}
+                  </span>
+                )}
+              </div>
+
+              {activeFriendsStatuses.length === 0 ? (
+                <div
+                  data-friends-status-empty
+                  className="px-4 py-6 text-center text-xs text-muted"
+                >
+                  No friends have an active status right now.
+                </div>
+              ) : (
+                <ul className="divide-y divide-rim">
+                  {activeFriendsStatuses.map((friend) => {
+                    const isOnline = onlineUsers.includes(friend._id);
+                    return (
+                      <li key={friend._id}>
+                        <button
+                          type="button"
+                          onClick={() => handleMessageFriend(friend)}
+                          aria-label={`Open chat with ${friend.fullName}`}
+                          className="w-full min-h-[56px] px-4 py-3 flex items-center gap-3 hover:bg-void/45 transition-colors text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet"
+                        >
+                          <div
+                            className={`shrink-0 ${
+                              isOnline ? "orbit-ring-online" : "orbit-ring-offline"
+                            }`}
+                          >
+                            {friend.profilePic ? (
+                              <img
+                                src={friend.profilePic}
+                                alt={friend.fullName}
+                                className="w-9 h-9 rounded-full object-cover bg-surface block"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-surface text-violet-300 flex items-center justify-center font-bold text-xs">
+                                {friend.fullName?.charAt(0)?.toUpperCase() || "U"}
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="text-sm font-medium text-text truncate">
+                              {friend.fullName}
+                            </p>
+                            <StatusChip status={friend.status} compact />
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* Structured sections */}
             <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-6 items-start">
               <section
                 aria-labelledby="discover-find-people-heading"
@@ -110,6 +245,12 @@ const DiscoverPage = () => {
           </div>
         </div>
       </div>
+
+      <SetStatusModal
+        isOpen={isStatusModalOpen}
+        onClose={() => setIsStatusModalOpen(false)}
+        currentStatus={myStatus}
+      />
 
       <MobileBottomPill visible={showMobilePill} />
     </div>
