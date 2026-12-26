@@ -2,10 +2,12 @@ import { useEffect, useRef } from "react";
 import { formatMessageTime } from "../lib/utils.js";
 import { getReceiptStatus } from "../lib/receiptStatus.js";
 import { getCallMessageDisplay, isCallMessage } from "../lib/callMessage.js";
+import { getBubbleCornerClasses } from "../lib/chatBubbles.js";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
 import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
 import {
+  AlertCircle,
   Check,
   CheckCheck,
   Phone,
@@ -43,9 +45,9 @@ const CALL_ICON_MAP = {
 };
 
 const CALL_TONE_CLASSES = {
-  default: "text-text border-rim bg-surface/95",
-  missed: "text-danger border-danger/35 bg-danger/10",
-  muted: "text-muted border-rim bg-surface/90",
+  default: "text-text bubble-glass",
+  missed: "text-danger border border-danger/40 bg-danger/10",
+  muted: "text-muted bubble-glass",
 };
 
 const CallMessageBubble = ({
@@ -85,7 +87,7 @@ const CallMessageBubble = ({
       data-message-type="call"
     >
       <div
-        className={`inline-flex items-center gap-3 px-3.5 py-2 rounded-2xl border shadow-sm ${
+        className={`inline-flex items-center gap-3 px-4 py-2.5 rounded-[22px] shadow-sm ${
           CALL_TONE_CLASSES[tone] || CALL_TONE_CLASSES.default
         }`}
       >
@@ -122,7 +124,7 @@ const CallMessageBubble = ({
                 ? "Call already in progress"
                 : "Call back"
             }
-            className="ml-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-violet/15 border border-violet/35 text-violet-300 hover:bg-violet/25 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-violet/15 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+            className="ml-1 min-h-[34px] px-3 py-1 rounded-full text-[11px] font-medium bg-violet/15 border border-violet/35 text-violet-300 hover:bg-violet/25 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-violet/15 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
           >
             Call back
           </button>
@@ -138,11 +140,19 @@ const MessageBubble = ({
   selectedUser,
   onRegisterVisibility,
   animateOnMount = false,
+  groupPosition = "single",
 }) => {
   const bubbleRef = useRef(null);
   const callEntry = isCallMessage(message);
   const textContent = message?.content || message?.text || "";
-  const receiptStatus = callEntry
+  const isMediaOnly = Boolean((message?.image || message?.video) && !textContent);
+  const isFailed = Boolean(message?.failed || message?.status === "failed" || message?.error);
+  const errorMessage =
+    typeof message?.error === "string" && message.error.trim()
+      ? message.error
+      : "Failed to send";
+
+  const receiptStatus = callEntry || isFailed
     ? null
     : getReceiptStatus(message, {
         isOwn,
@@ -150,6 +160,11 @@ const MessageBubble = ({
         selectedUser,
       });
   const receiptMeta = receiptStatus ? RECEIPT_META[receiptStatus] : null;
+
+  const isClusterEnd = groupPosition === "single" || groupPosition === "last";
+  const showAvatar = !isOwn && isClusterEnd;
+  const cornerClasses = getBubbleCornerClasses(groupPosition, isOwn);
+  const spacingClass = isClusterEnd ? "mb-3" : "mb-1";
 
   useEffect(() => {
     const el = bubbleRef.current;
@@ -177,29 +192,32 @@ const MessageBubble = ({
     <div
       ref={bubbleRef}
       data-message-id={message?._id || undefined}
-      className={`flex items-end gap-2.5 mb-3 ${
+      data-group-position={groupPosition}
+      className={`flex items-end gap-2.5 ${spacingClass} ${
         animateOnMount ? "motion-message-enter" : ""
-      } ${
-        isOwn ? "justify-end" : "justify-start"
-      }`.trim()}
+      } ${isOwn ? "justify-end" : "justify-start"}`.trim()}
     >
-      {/* Received avatar */}
+      {/* Received avatar (shown on single / last bubble of a cluster; keeps alignment spacer on others) */}
       {!isOwn && (
-        <div className="shrink-0 mb-1">
-          {selectedUser.isAi ? (
-            <div className="w-7 h-7 rounded-full eclipse-ring flex items-center justify-center shadow-sm">
-              <Sparkles className="w-3.5 h-3.5 text-white" />
-            </div>
-          ) : selectedUser.profilePic ? (
-            <img
-              src={selectedUser.profilePic}
-              alt={selectedUser.fullName}
-              className="w-7 h-7 rounded-full object-cover border border-rim"
-            />
+        <div className="shrink-0 w-7 mb-1">
+          {showAvatar ? (
+            selectedUser.isAi ? (
+              <div className="w-7 h-7 rounded-full eclipse-ring flex items-center justify-center shadow-sm">
+                <Sparkles className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+              </div>
+            ) : selectedUser.profilePic ? (
+              <img
+                src={selectedUser.profilePic}
+                alt={selectedUser.fullName}
+                className="w-7 h-7 rounded-full object-cover border border-rim"
+              />
+            ) : (
+              <div className="w-7 h-7 rounded-full bg-violet/15 text-violet-300 border border-violet/25 flex items-center justify-center font-bold text-xs">
+                {selectedUser.fullName?.charAt(0)?.toUpperCase() || "U"}
+              </div>
+            )
           ) : (
-            <div className="w-7 h-7 rounded-full bg-violet/15 text-violet-300 border border-violet/25 flex items-center justify-center font-bold text-xs">
-              {selectedUser.fullName?.charAt(0)?.toUpperCase() || "U"}
-            </div>
+            <span className="block w-7 h-7" aria-hidden="true" />
           )}
         </div>
       )}
@@ -211,20 +229,24 @@ const MessageBubble = ({
         }`}
       >
         <div
-          className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words shadow-sm ${
-            isOwn
-              ? "bg-outgoing text-text border border-violet/45 rounded-br-xs"
+          className={`${cornerClasses} ${
+            isMediaOnly ? "p-1.5" : "px-4 py-2.5"
+          } text-sm leading-relaxed break-words ${
+            isFailed
+              ? "bg-danger/10 text-text border border-danger/45"
+              : isOwn
+              ? "bg-outgoing text-text border border-violet/45"
               : selectedUser.isAi
-              ? "bg-surface/95 text-text rounded-bl-xs border border-violet/35"
-              : "bg-surface/95 text-text rounded-bl-xs border border-rim"
+              ? "bubble-glass text-text border-violet/35"
+              : "bubble-glass text-text"
           }`}
         >
           {message.image && (
-            <div className="mb-2 overflow-hidden rounded-xl">
+            <div className={`${textContent ? "mb-2" : ""} overflow-hidden ${cornerClasses}`}>
               <img
                 src={message.image}
                 alt="Attachment"
-                className="max-h-60 w-full object-cover rounded-xl cursor-pointer hover:opacity-95 transition-opacity"
+                className={`max-h-60 w-full object-cover ${cornerClasses} cursor-pointer hover:opacity-95 transition-opacity block`}
                 onClick={() =>
                   window.open(message.image, "_blank", "noopener,noreferrer")
                 }
@@ -232,35 +254,53 @@ const MessageBubble = ({
             </div>
           )}
           {message.video && (
-            <div className="mb-2 overflow-hidden rounded-xl">
+            <div className={`${textContent ? "mb-2" : ""} overflow-hidden ${cornerClasses}`}>
               <video
                 src={message.video}
                 controls
                 playsInline
                 preload="metadata"
-                className="max-h-72 w-full rounded-xl bg-void"
+                className={`max-h-72 w-full ${cornerClasses} bg-void block`}
               />
             </div>
           )}
-          {textContent && <p className="whitespace-pre-wrap">{textContent}</p>}
-        </div>
-
-        {/* Timestamp & Receipt Status */}
-        <div className="flex items-center gap-1 mt-1 px-1">
-          <span className="text-[10px] text-muted font-mono">
-            {formatMessageTime(message.createdAt)}
-          </span>
-          {receiptMeta && (
-            <span
-              title={receiptMeta.label}
-              aria-label={receiptMeta.label}
-              data-receipt-status={receiptStatus}
-              className={`inline-flex items-center ${receiptMeta.className}`}
-            >
-              <receiptMeta.Icon className="w-3.5 h-3.5" aria-hidden="true" />
-            </span>
+          {textContent && (
+            <p className={`whitespace-pre-wrap ${isMediaOnly ? "px-2.5 pb-1" : ""}`}>
+              {textContent}
+            </p>
           )}
         </div>
+
+        {/* Failed error state (danger token + icon + text, never crimson) */}
+        {isFailed && (
+          <div
+            role="alert"
+            data-message-error
+            className="flex items-center gap-1 mt-1 px-1 text-[11px] font-mono text-danger"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {/* Timestamp & Receipt Status (JetBrains Mono, muted) */}
+        {isClusterEnd && (
+          <div className="flex items-center gap-1 mt-1 px-1">
+            <span className="text-[10px] text-muted font-mono">
+              {formatMessageTime(message.createdAt)}
+            </span>
+            {receiptMeta && (
+              <span
+                title={receiptMeta.label}
+                aria-label={receiptMeta.label}
+                data-receipt-status={receiptStatus}
+                className={`inline-flex items-center ${receiptMeta.className}`}
+              >
+                <receiptMeta.Icon className="w-3.5 h-3.5" aria-hidden="true" />
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

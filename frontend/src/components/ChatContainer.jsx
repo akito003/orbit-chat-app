@@ -24,10 +24,29 @@ import {
   isNearBottom,
 } from "../lib/chatScroll.js";
 import {
+  findUnreadRiftAnchor,
+  getBubbleGroupPosition,
+} from "../lib/chatBubbles.js";
+import {
   coordinateInitialPositionAndVisibility,
   createSeenVisibilityController,
 } from "../lib/seenVisibilityController.js";
 import { ArrowDown, MessageSquareDashed } from "lucide-react";
+
+const UnreadRiftDivider = ({ count }) => (
+  <div
+    data-unread-rift
+    role="separator"
+    aria-label={`${count} unread ${count === 1 ? "message" : "messages"}`}
+    className="flex items-center gap-3 my-4 px-1"
+  >
+    <span className="flex-1 rift-line" aria-hidden="true" />
+    <span className="shrink-0 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-corona">
+      RIFT · {count} NEW
+    </span>
+    <span className="flex-1 rift-line" aria-hidden="true" />
+  </div>
+);
 
 const ChatContainer = () => {
   const {
@@ -53,6 +72,13 @@ const ChatContainer = () => {
   const reducedMotion = usePrefersReducedMotion();
 
   const [newMessagesConvId, setNewMessagesConvId] = useState(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
+  const [riftState, setRiftState] = useState({
+    convId: null,
+    resolved: false,
+    anchor: null,
+  });
+
   const hasNewMessages = Boolean(
     selectedUser?._id && newMessagesConvId === selectedUser._id
   );
@@ -84,6 +110,25 @@ const ChatContainer = () => {
   const isLoading = isAi ? isAiHistoryLoading : isMessagesLoading;
   const isRecipientTyping =
     !isAi && isFriend && Boolean(selectedUser?._id && typingUsers[selectedUser._id] === true);
+
+  // Capture unread rift anchor ONCE per opened conversation before seen logic marks it read
+  const currentConvId = selectedUser?._id || null;
+  if (!currentConvId) {
+    if (riftState.convId !== null || riftState.resolved || riftState.anchor !== null) {
+      setRiftState({ convId: null, resolved: false, anchor: null });
+    }
+  } else if (riftState.convId !== currentConvId) {
+    setRiftState({ convId: currentConvId, resolved: false, anchor: null });
+  } else if (!isLoading && !riftState.resolved) {
+    const anchor = findUnreadRiftAnchor(activeMessages, {
+      authUserId: authUser?._id,
+      isAi: Boolean(isAi),
+    });
+    setRiftState({ convId: currentConvId, resolved: true, anchor });
+  }
+
+  const activeRiftAnchor =
+    currentConvId && riftState.convId === currentConvId ? riftState.anchor : null;
 
   const registerMessageVisibility = useCallback((messageId, element) => {
     visibilityControllerRef.current?.registerElement(messageId, element);
@@ -394,6 +439,13 @@ const ChatContainer = () => {
       isRecipientTyping,
     };
 
+    const shouldAnnounceIncoming = appendedAtBottom && !lastMessageIsOwn && lastMsg;
+    const announcementText = shouldAnnounceIncoming
+      ? `New message from ${selectedUser.fullName}: ${
+          lastMsg.content || lastMsg.text || (lastMsg.image ? "Photo" : lastMsg.video ? "Video" : "Message")
+        }`
+      : null;
+
     const shouldScrollForAppend =
       appendedAtBottom && (lastMessageIsOwn || shouldStickToBottomRef.current);
     const shouldScrollForTyping =
@@ -408,12 +460,18 @@ const ChatContainer = () => {
         messageEndRef.current?.scrollIntoView({ behavior });
       }
       shouldStickToBottomRef.current = true;
-      const raf = requestAnimationFrame(() => setNewMessagesConvId(null));
+      const raf = requestAnimationFrame(() => {
+        setNewMessagesConvId(null);
+        if (announcementText) setLiveAnnouncement(announcementText);
+      });
       return () => cancelAnimationFrame(raf);
     }
 
     if (appendedAtBottom && !lastMessageIsOwn) {
-      const raf = requestAnimationFrame(() => setNewMessagesConvId(convId));
+      const raf = requestAnimationFrame(() => {
+        setNewMessagesConvId(convId);
+        if (announcementText) setLiveAnnouncement(announcementText);
+      });
       return () => cancelAnimationFrame(raf);
     }
   }, [
@@ -425,6 +483,7 @@ const ChatContainer = () => {
     isLoading,
     reducedMotion,
     selectedUser?._id,
+    selectedUser?.fullName,
   ]);
 
   if (isLoading) {
@@ -444,11 +503,19 @@ const ChatContainer = () => {
     <div className="relative flex-1 flex flex-col overflow-hidden bg-void/30">
       <ChatHeader />
 
+      {/* Dedicated polite live region that announces ONLY new incoming messages */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+
       <div
         ref={scrollContainerRef}
+        role="log"
+        aria-label={`Messages with ${selectedUser?.fullName || "contact"}`}
+        aria-live="off"
         data-chat-scroll
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-thin scrollbar-thumb-rim"
+        className="flex-1 overflow-y-auto px-4 pt-4 pb-6 scrollbar-thin scrollbar-thumb-rim"
       >
         {!isAi && isLoadingOlderMessages && (
           <div className="flex justify-center py-2">
@@ -482,6 +549,12 @@ const ChatContainer = () => {
             if (showDateHeader) {
               lastDate = messageDate;
             }
+            const groupPosition = getBubbleGroupPosition(activeMessages, idx, {
+              isAi: Boolean(isAi),
+            });
+            const showRiftAbove =
+              Boolean(activeRiftAnchor) &&
+              stableKey === activeRiftAnchor.messageKey;
 
             return (
               <React.Fragment key={stableKey || idx}>
@@ -492,11 +565,15 @@ const ChatContainer = () => {
                     </span>
                   </div>
                 )}
+                {showRiftAbove && (
+                  <UnreadRiftDivider count={activeRiftAnchor.count} />
+                )}
                 <div data-message-key={stableKey || undefined}>
                   <MessageBubble
                     message={message}
                     isOwn={isOwn}
                     selectedUser={selectedUser}
+                    groupPosition={groupPosition}
                     onRegisterVisibility={
                       !isAi && !isOwn && message.type !== "call"
                         ? registerMessageVisibility
@@ -528,7 +605,7 @@ const ChatContainer = () => {
           type="button"
           onClick={scrollToBottom}
           data-new-messages-chip
-          className="motion-enter-rise absolute bottom-20 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 rounded-full bg-violet-button hover:bg-violet text-white px-3.5 py-1.5 text-xs font-medium shadow-hard border border-violet/40 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet transition-colors"
+          className="motion-enter-rise absolute bottom-24 left-1/2 -translate-x-1/2 z-20 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-violet-button hover:bg-violet text-white px-4 py-1.5 text-xs font-mono font-medium shadow-hard border border-violet/40 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet transition-colors"
         >
           <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
           <span>New messages</span>

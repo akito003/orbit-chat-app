@@ -82,40 +82,43 @@ const IncomingCallModal = () => {
     <div
       ref={overlayRef}
       data-call-modal-state={isExiting ? "exiting" : "open"}
-      className="motion-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-void/75 backdrop-blur-sm p-4"
+      className="motion-overlay-enter fixed inset-0 z-50 h-dvh flex items-center justify-center bg-void/75 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="incoming-call-title"
     >
       <div
         ref={panelRef}
-        className="motion-panel-enter w-full max-w-sm rounded-2xl glass p-6 shadow-2xl text-center space-y-5"
+        className="motion-panel-enter w-full max-w-sm rounded-[28px] glass p-7 shadow-2xl text-center space-y-5"
       >
-        <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
+        <div className="relative mx-auto w-24 h-24 flex items-center justify-center">
           <span className="absolute inset-0 rounded-full bg-crimson/25 animate-ping motion-reduce:animate-none" />
-          {activePeer.profilePic ? (
-            <img
-              src={activePeer.profilePic}
-              alt={activePeer.fullName}
-              className="relative w-20 h-20 rounded-full object-cover border-2 border-crimson/70"
-            />
-          ) : (
-            <div className="relative w-20 h-20 rounded-full bg-violet/20 text-violet-300 border-2 border-crimson/70 flex items-center justify-center text-2xl font-bold">
-              {activePeer.fullName?.charAt(0)?.toUpperCase() || "U"}
-            </div>
-          )}
+          <div className="orbit-ring-online">
+            {activePeer.profilePic ? (
+              <img
+                src={activePeer.profilePic}
+                alt={activePeer.fullName}
+                className="relative w-20 h-20 rounded-full object-cover bg-surface block"
+              />
+            ) : (
+              <div className="relative w-20 h-20 rounded-full bg-surface text-violet-300 flex items-center justify-center text-2xl font-display font-bold">
+                {activePeer.fullName?.charAt(0)?.toUpperCase() || "U"}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-rim bg-surface/80 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-corona">
+            <span className="h-1.5 w-1.5 rounded-full bg-crimson animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+            <span>{isVideo ? "Incoming video call" : "Incoming voice call..."}</span>
+          </div>
           <h2
             id="incoming-call-title"
-            className="text-lg font-semibold text-text truncate"
+            className="font-display text-xl font-semibold text-text truncate"
           >
             {activePeer.fullName}
           </h2>
-          <p className="text-xs font-mono font-medium text-corona">
-            {isVideo ? "Incoming video call" : "Incoming voice call..."}
-          </p>
         </div>
 
         <div className="flex items-center justify-center gap-6 pt-2">
@@ -124,7 +127,7 @@ const IncomingCallModal = () => {
             disabled={isExiting}
             onClick={declineCall}
             aria-label={isVideo ? "Decline video call" : "Decline voice call"}
-            className="w-14 h-14 rounded-full bg-danger hover:bg-danger/90 text-void flex items-center justify-center shadow-lg transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
+            className="w-14 h-14 min-w-[44px] min-h-[44px] rounded-full bg-danger hover:bg-danger/90 text-void flex items-center justify-center shadow-lg transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
           >
             <PhoneOff className="w-6 h-6" aria-hidden="true" />
           </button>
@@ -134,7 +137,7 @@ const IncomingCallModal = () => {
             onClick={() => acceptCall({ withCamera: true })}
             aria-label={isVideo ? "Accept video call" : "Accept voice call"}
             autoFocus
-            className="w-14 h-14 rounded-full bg-success hover:bg-success/90 text-void flex items-center justify-center shadow-lg transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success"
+            className="w-14 h-14 min-w-[44px] min-h-[44px] rounded-full bg-success hover:bg-success/90 text-void flex items-center justify-center shadow-lg transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success"
           >
             {isVideo ? (
               <Video className="w-6 h-6" aria-hidden="true" />
@@ -150,9 +153,9 @@ const IncomingCallModal = () => {
             disabled={isExiting}
             onClick={() => acceptCall({ withCamera: false })}
             aria-label="Answer with camera off"
-            className="mx-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface hover:bg-violet/15 border border-rim text-xs font-medium text-text transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+            className="mx-auto inline-flex min-h-[44px] items-center gap-1.5 px-4 py-1.5 rounded-full bg-surface hover:bg-violet/15 border border-rim text-xs font-medium text-text transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
           >
-            <VideoOff className="w-3.5 h-3.5" aria-hidden="true" />
+            <VideoOff className="w-4 h-4" aria-hidden="true" />
             Answer with camera off
           </button>
         )}

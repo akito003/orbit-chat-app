@@ -36,16 +36,16 @@ const TypingIndicator = ({ show, variant = "friend", user }) => {
           </div>
 
           <div
-            className={`px-4 py-2.5 rounded-2xl bg-surface/95 border text-xs text-muted flex items-center gap-2 ${
-              isAi ? "border-violet/35" : "border-rim"
+            className={`px-4 py-3 rounded-[22px] rounded-bl-[6px] bubble-glass text-xs text-muted flex items-center gap-1.5 ${
+              isAi ? "border-violet/35" : ""
             }`}
           >
             <span className={`typing-dot w-1.5 h-1.5 rounded-full ${dotColor}`} />
             <span className={`typing-dot w-1.5 h-1.5 rounded-full ${dotColor}`} />
             <span className={`typing-dot w-1.5 h-1.5 rounded-full ${dotColor}`} />
             {isAi && (
-              <span className="ml-1 text-muted text-xs">
-                Tuesday is typing...
+              <span className="ml-1.5 font-mono text-[11px] text-muted">
+                typing…
               </span>
             )}
           </div>

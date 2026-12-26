@@ -35,21 +35,24 @@ export const MessageSkeleton = () => {
   const skeletonMessages = Array(6).fill(null);
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 space-y-4">
+    <div className="flex-1 overflow-y-auto p-4 space-y-3" aria-busy="true" aria-label="Loading messages">
       {skeletonMessages.map((_, idx) => (
         <div
           key={idx}
-          className={`flex items-start gap-3 ${
-            idx % 2 === 0 ? "justify-start" : "justify-end flex-row-reverse"
+          className={`flex items-end gap-2.5 ${
+            idx % 2 === 0 ? "justify-start" : "justify-end"
           }`}
         >
-          <div className="w-10 h-10 rounded-full bg-surface animate-pulse motion-reduce:animate-none shrink-0" />
+          {idx % 2 === 0 && (
+            <div className="w-7 h-7 rounded-full bg-surface border border-rim animate-pulse motion-reduce:animate-none shrink-0" />
+          )}
           <div className="space-y-1">
-            <div className="h-4 w-16 bg-surface rounded animate-pulse motion-reduce:animate-none mb-1" />
             <div
               className={`h-12 ${
-                idx % 2 === 0 ? "w-48" : "w-64"
-              } bg-surface rounded-2xl animate-pulse motion-reduce:animate-none`}
+                idx % 2 === 0
+                  ? "w-48 bubble-glass rounded-[22px] rounded-bl-[6px]"
+                  : "w-64 bg-outgoing border border-violet/30 rounded-[22px] rounded-br-[6px]"
+              } animate-pulse motion-reduce:animate-none`}
             />
           </div>
         </div>
