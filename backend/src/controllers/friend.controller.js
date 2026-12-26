@@ -5,6 +5,7 @@ import {
   isValidObjectId,
   sanitizePublicUser,
 } from "../lib/friendship.js";
+import { serializeStatus } from "../lib/status.js";
 import {
   clearTypingPair,
   endCallBetween,
@@ -66,7 +67,7 @@ async function resolveSelectLimitQuery(queryPromise) {
  * and authorized online status (only exposed for accepted friends).
  */
 export const discoverUsers = async (req, res, deps = {}) => {
-  const { UserModel, FriendshipModel, isUserOnlineFn } = resolveDeps(deps);
+  const { UserModel, FriendshipModel, isUserOnlineFn, now } = resolveDeps(deps);
 
   try {
     const loggedInUserId = req.user._id;
@@ -82,7 +83,7 @@ export const discoverUsers = async (req, res, deps = {}) => {
 
     let query = UserModel.find(filter);
     if (typeof query?.select === "function") {
-      query = query.select("_id fullName profilePic");
+      query = query.select("_id fullName profilePic status");
     }
     if (typeof query?.limit === "function") {
       query = query.limit(DISCOVER_RESULT_LIMIT);
@@ -111,6 +112,7 @@ export const discoverUsers = async (req, res, deps = {}) => {
       }
     }
 
+    const currentMs = now();
     const results = candidates.map((user) => {
       const peerId = user._id.toString();
       const rel = relationshipByPeer.get(peerId);
@@ -134,6 +136,10 @@ export const discoverUsers = async (req, res, deps = {}) => {
         isOnline: authorizedOnline,
         relationshipState,
         requestId,
+        status: serializeStatus(user.status, {
+          isFriend: relationshipState === "accepted",
+          now: currentMs,
+        }),
       });
     });
 
@@ -149,7 +155,7 @@ export const discoverUsers = async (req, res, deps = {}) => {
  * Returns accepted friends with public profile, online status, and friendship creation date.
  */
 export const getFriends = async (req, res, deps = {}) => {
-  const { UserModel, FriendshipModel, isUserOnlineFn } = resolveDeps(deps);
+  const { UserModel, FriendshipModel, isUserOnlineFn, now } = resolveDeps(deps);
 
   try {
     const loggedInUserId = req.user._id;
@@ -188,10 +194,11 @@ export const getFriends = async (req, res, deps = {}) => {
 
     let userQuery = UserModel.find({ _id: { $in: friendObjectIds } });
     if (typeof userQuery?.select === "function") {
-      userQuery = userQuery.select("_id fullName profilePic");
+      userQuery = userQuery.select("_id fullName profilePic status");
     }
     const friendUsers = await resolveSelectLimitQuery(userQuery);
 
+    const currentMs = now();
     const formatted = friendUsers
       .map((user) => {
         const peerIdStr = user._id.toString();
@@ -201,6 +208,10 @@ export const getFriends = async (req, res, deps = {}) => {
           friendshipId: meta.friendshipId,
           friendsSince: meta.friendsSince,
           createdAt: meta.createdAt,
+          status: serializeStatus(user.status, {
+            isFriend: true,
+            now: currentMs,
+          }),
         });
       })
       .sort((a, b) => (a.fullName || "").localeCompare(b.fullName || ""));
@@ -526,12 +537,13 @@ export const respondToFriendRequest = async (req, res, deps = {}) => {
     if (action === "accept") {
       let userQuery = UserModel.findById(requesterIdStr);
       if (typeof userQuery?.select === "function") {
-        userQuery = userQuery.select("_id fullName profilePic");
+        userQuery = userQuery.select("_id fullName profilePic status");
       }
       const requesterUser = await resolveSelectLimitQuery(userQuery);
 
       await syncPresenceFn([requesterIdStr, myIdStr]);
 
+      const acceptMs = respondedAt.getTime();
       const requesterProfile = sanitizePublicUser(
         requesterUser || { _id: requesterIdStr },
         {
@@ -539,6 +551,10 @@ export const respondToFriendRequest = async (req, res, deps = {}) => {
           friendshipId: updated._id.toString(),
           friendsSince: respondedAt,
           createdAt: updated.createdAt,
+          status: serializeStatus(requesterUser?.status, {
+            isFriend: true,
+            now: acceptMs,
+          }),
         }
       );
 
@@ -547,6 +563,10 @@ export const respondToFriendRequest = async (req, res, deps = {}) => {
         friendshipId: updated._id.toString(),
         friendsSince: respondedAt,
         createdAt: updated.createdAt,
+        status: serializeStatus(req.user?.status, {
+          isFriend: true,
+          now: acceptMs,
+        }),
       });
 
       emitEventToParticipants({

@@ -9,6 +9,7 @@ import {
   isValidObjectId,
   sanitizePublicUser,
 } from "../lib/friendship.js";
+import { serializeStatus } from "../lib/status.js";
 import {
   markUploadConsumed,
   releaseUploadLock,
@@ -61,7 +62,13 @@ function parseCursorParam(rawCursor, paramName) {
  * Message history, sorted by latest message activity descending.
  */
 export const getUsersForSidebar = async (req, res, deps = {}) => {
-  const { UserModel = User, MessageModel = Message } = deps;
+  const {
+    UserModel = User,
+    MessageModel = Message,
+    FriendshipModel = Friendship,
+    getFriendIds = (uid) => getAcceptedFriendIds(uid, { FriendshipModel }),
+    now = () => Date.now(),
+  } = deps;
 
   try {
     const loggedInUserId = req.user._id;
@@ -115,14 +122,23 @@ export const getUsersForSidebar = async (req, res, deps = {}) => {
     // 2. Load public profiles ONLY for users with message history
     let userQuery = UserModel.find({ _id: { $in: peerIds } });
     if (typeof userQuery?.select === "function") {
-      userQuery = userQuery.select("_id fullName profilePic");
+      userQuery = userQuery.select("_id fullName profilePic status");
     }
     const conversationUsers = await userQuery;
+
+    // Look up accepted friends only when at least one peer has a status stored
+    const anyHasStatus = conversationUsers.some((u) => Boolean(u?.status));
+    const friendIdSet = anyHasStatus ? await getFriendIds(loggedInUserId) : new Set();
+    const currentMs = now();
 
     const usersWithLastMessage = conversationUsers.map((user) => {
       const peerIdStr = user._id.toString();
       return sanitizePublicUser(user, {
         lastMessage: lastMessageMap.get(peerIdStr) || null,
+        status: serializeStatus(user.status, {
+          isFriend: Boolean(friendIdSet?.has?.(peerIdStr)),
+          now: currentMs,
+        }),
       });
     });
 
@@ -158,6 +174,7 @@ export const searchUsers = async (req, res, deps = {}) => {
     UserModel = User,
     FriendshipModel = Friendship,
     getFriendIds = (uid) => getAcceptedFriendIds(uid, { FriendshipModel }),
+    now = () => Date.now(),
   } = deps;
 
   try {
@@ -181,13 +198,18 @@ export const searchUsers = async (req, res, deps = {}) => {
       fullName: { $regex: sanitizedQuery, $options: "i" },
     });
     if (typeof dbQuery?.select === "function") {
-      dbQuery = dbQuery.select("_id fullName profilePic");
+      dbQuery = dbQuery.select("_id fullName profilePic status");
     }
     if (typeof dbQuery?.limit === "function") {
       dbQuery = dbQuery.limit(20);
     }
 
-    const users = (await dbQuery).slice(0, 20).map((u) => sanitizePublicUser(u));
+    const currentMs = now();
+    const users = (await dbQuery).slice(0, 20).map((u) =>
+      sanitizePublicUser(u, {
+        status: serializeStatus(u.status, { isFriend: true, now: currentMs }),
+      })
+    );
     return res.status(200).json(users);
   } catch (error) {
     console.error("Error in searchUsers controller:", error.message);

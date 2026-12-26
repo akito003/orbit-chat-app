@@ -1,6 +1,7 @@
 import cloudinary from "../lib/cloudinary.js";
 import MediaUpload from "../models/mediaUpload.model.js";
 import Message from "../models/message.model.js";
+import { cleanupExpiredStatuses } from "../lib/status.js";
 import { GRACE_PERIOD_MS, STALE_ATTACHING_MS } from "../controllers/media.controller.js";
 
 function escapeRegex(value) {
@@ -129,6 +130,9 @@ export function startMediaCleanupScheduler(intervalMs = 15 * 60 * 1000) {
   const timer = setInterval(() => {
     cleanupExpiredUploads().catch((err) => {
       console.error("[MediaCleanup] Sweep error:", err.message);
+    });
+    cleanupExpiredStatuses().catch((err) => {
+      console.error("[StatusCleanup] Sweep error:", err.message);
     });
   }, intervalMs);
 

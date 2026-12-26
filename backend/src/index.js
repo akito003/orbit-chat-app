@@ -24,6 +24,7 @@ import aiRoutes from "./routes/ai.route.js";
 import mediaRoutes from "./routes/media.route.js";
 import friendRoutes from "./routes/friend.route.js";
 import callRoutes from "./routes/call.route.js";
+import statusRoutes from "./routes/status.route.js";
 import { startMediaCleanupScheduler } from "./services/mediaCleanup.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -81,6 +82,7 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/media", mediaRoutes);
 app.use("/api/friends", friendRoutes);
 app.use("/api/calls", callRoutes);
+app.use("/api/status", statusRoutes);
 
 // Serve built frontend in production (single-origin monolith)
 if (process.env.NODE_ENV === "production") {

@@ -40,4 +40,9 @@ export const RATE_LIMITS = {
     max: 10,
     message: "Too many ICE server requests. Please wait a minute and try again.",
   },
+  UPDATE_STATUS: {
+    windowMs: 60 * 60 * 1000,
+    max: 20,
+    message: "Too many status updates. Please try again later.",
+  },
 };

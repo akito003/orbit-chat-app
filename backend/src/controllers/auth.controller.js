@@ -4,6 +4,7 @@ import { createClerkClient } from "@clerk/express";
 import User from "../models/user.model.js";
 import cloudinary from "../lib/cloudinary.js";
 import { APP_NAME } from "../config/brand.js";
+import { serializeStatus } from "../lib/status.js";
 
 const STALE_MIGRATION_MS = 30 * 1000;
 const SIGN_IN_TICKET_TTL_SECONDS = 60;
@@ -84,6 +85,7 @@ export const checkAuth = (req, res) => {
     delete userObj.password;
     delete userObj.migratingAt;
     delete userObj.migrationLockToken;
+    userObj.status = serializeStatus(userObj.status, { isSelf: true });
     res.status(200).json(userObj);
   } catch (error) {
     console.error("Error in checkAuth controller:", error.message);
