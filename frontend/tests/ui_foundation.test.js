@@ -53,13 +53,21 @@ async function runTests() {
       !pkg.dependencies?.daisyui && !pkg.devDependencies?.daisyui,
       "DaisyUI is not installed; styling stays pure Tailwind v4"
     );
+    const fontsCss = fs.readFileSync(path.join(frontendRoot, "src/styles/fonts.css"), "utf8");
     assert(
       !indexHtml.includes("fonts.googleapis.com") &&
         !indexHtml.includes("fonts.gstatic.com") &&
-        mainJsx.includes("@fontsource-variable/space-grotesk") &&
-        mainJsx.includes("@fontsource-variable/inter") &&
-        mainJsx.includes("@fontsource-variable/jetbrains-mono"),
-      "Self-hosted @fontsource-variable fonts imported in main.jsx with no Google Fonts links"
+        mainJsx.includes("./styles/fonts.css") &&
+        fontsCss.includes("@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2") &&
+        fontsCss.includes("@fontsource-variable/space-grotesk/files/space-grotesk-latin-ext-wght-normal.woff2") &&
+        fontsCss.includes("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") &&
+        fontsCss.includes("@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") &&
+        fontsCss.includes("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") &&
+        fontsCss.includes("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-ext-wght-normal.woff2") &&
+        !fontsCss.includes("cyrillic") &&
+        !fontsCss.includes("greek") &&
+        !fontsCss.includes("vietnamese"),
+      "Self-hosted @fontsource-variable latin/latin-ext subsets imported via fonts.css with no non-Latin subsets or Google Fonts links"
     );
     assert(
       indexCss.includes("@theme") &&

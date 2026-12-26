@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { useAuth, AuthenticateWithRedirectCallback } from "@clerk/react";
@@ -9,14 +9,40 @@ import { CALL_STATES, useCallStore } from "./store/useCallStore.js";
 import { APP_NAME } from "./lib/brand.js";
 import { setAuthTokenGetter } from "./lib/axios.js";
 import Navbar from "./components/Navbar.jsx";
-import IncomingCallModal from "./components/IncomingCallModal.jsx";
-import CallScreen from "./components/CallScreen.jsx";
 import HomePage from "./pages/HomePage.jsx";
-import DiscoverPage from "./pages/DiscoverPage.jsx";
-import LoginPage from "./pages/LoginPage.jsx";
-import SignUpPage from "./pages/SignUpPage.jsx";
-import ProfilePage from "./pages/ProfilePage.jsx";
+import { Spinner } from "./components/ui/index.js";
 import { AlertCircle, CheckCircle2, Info, Loader2 } from "lucide-react";
+
+const DiscoverPage = lazy(() => import("./pages/DiscoverPage.jsx"));
+const LoginPage = lazy(() => import("./pages/LoginPage.jsx"));
+const SignUpPage = lazy(() => import("./pages/SignUpPage.jsx"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage.jsx"));
+const IncomingCallModal = lazy(() => import("./components/IncomingCallModal.jsx"));
+const CallScreen = lazy(() => import("./components/CallScreen.jsx"));
+
+const RouteFallback = () => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="flex flex-col items-center justify-center h-dvh bg-void text-muted gap-3"
+  >
+    <Spinner size="md" label="Loading screen" />
+    <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+      Loading...
+    </span>
+  </div>
+);
+
+const CallOverlayFallback = () => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="fixed top-4 left-1/2 -translate-x-1/2 z-50 glass rounded-full px-4 py-2 flex items-center gap-2 text-xs font-mono text-text shadow-xl"
+  >
+    <Spinner size="sm" label="Opening call" />
+    <span>Connecting call...</span>
+  </div>
+);
 
 function App() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
@@ -44,6 +70,12 @@ function App() {
     mode: callMode,
     remoteCameraOn,
   } = useCallStore();
+  const [callUiActivated, setCallUiActivated] = useState(false);
+
+  if (!callUiActivated && callStatus !== CALL_STATES.IDLE) {
+    setCallUiActivated(true);
+  }
+
   const remoteAudioRef = useCallback(
     (el) => {
       registerAudioElement(el);
@@ -131,36 +163,42 @@ function App() {
           {!isShellRoute && <Navbar />}
 
           <main className="flex-1 flex flex-col">
-            <Routes>
-              <Route
-                path="/"
-                element={isSignedIn ? <HomePage /> : <Navigate to="/login" />}
-              />
-              <Route
-                path="/discover"
-                element={isSignedIn ? <DiscoverPage /> : <Navigate to="/login" />}
-              />
-              <Route
-                path="/signup"
-                element={!isSignedIn ? <SignUpPage /> : <Navigate to="/" />}
-              />
-              <Route
-                path="/login"
-                element={!isSignedIn ? <LoginPage /> : <Navigate to="/" />}
-              />
-              <Route
-                path="/profile"
-                element={isSignedIn ? <ProfilePage /> : <Navigate to="/login" />}
-              />
-              <Route
-                path="/sso-callback"
-                element={<AuthenticateWithRedirectCallback />}
-              />
-            </Routes>
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route
+                  path="/"
+                  element={isSignedIn ? <HomePage /> : <Navigate to="/login" />}
+                />
+                <Route
+                  path="/discover"
+                  element={isSignedIn ? <DiscoverPage /> : <Navigate to="/login" />}
+                />
+                <Route
+                  path="/signup"
+                  element={!isSignedIn ? <SignUpPage /> : <Navigate to="/" />}
+                />
+                <Route
+                  path="/login"
+                  element={!isSignedIn ? <LoginPage /> : <Navigate to="/" />}
+                />
+                <Route
+                  path="/profile"
+                  element={isSignedIn ? <ProfilePage /> : <Navigate to="/login" />}
+                />
+                <Route
+                  path="/sso-callback"
+                  element={<AuthenticateWithRedirectCallback />}
+                />
+              </Routes>
+            </Suspense>
           </main>
 
-          <IncomingCallModal />
-          <CallScreen />
+          {callUiActivated && (
+            <Suspense fallback={<CallOverlayFallback />}>
+              <IncomingCallModal />
+              <CallScreen />
+            </Suspense>
+          )}
 
           <Toaster
             position="top-center"

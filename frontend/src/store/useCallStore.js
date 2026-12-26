@@ -2,7 +2,6 @@ import { create } from "zustand";
 import toast from "react-hot-toast";
 import { useAuthStore } from "./useAuthStore.js";
 import { defaultWebRtcCallManager } from "../lib/callManager.js";
-import { createRingtonePlayer } from "../lib/ringtone.js";
 import { DEFAULT_USER_DISPLAY_NAME } from "../lib/brand.js";
 
 export const CALL_STATES = Object.freeze({
@@ -56,9 +55,56 @@ const ENDED_MESSAGES = {
 };
 
 let webrtcManager = defaultWebRtcCallManager;
-let ringtonePlayer = createRingtonePlayer();
+let ringtonePlayer = null;
+let ringtonePromise = null;
+let ringtoneStartPending = false;
 let notify = (message, opts) => toast.error(message, opts);
 let notifyInfo = (message, opts) => toast(message, opts);
+
+function getRingtonePlayer() {
+  if (ringtonePlayer) return Promise.resolve(ringtonePlayer);
+  if (!ringtonePromise) {
+    ringtonePromise = import("../lib/ringtone.js")
+      .then((mod) => {
+        if (!ringtonePlayer) {
+          ringtonePlayer = mod.createRingtonePlayer();
+        }
+        return ringtonePlayer;
+      })
+      .catch((err) => {
+        ringtonePromise = null;
+        console.error("Failed to load ringtone module:", err);
+        return null;
+      });
+  }
+  return ringtonePromise;
+}
+
+function startRingtone() {
+  if (ringtonePlayer) {
+    ringtonePlayer.start();
+    return;
+  }
+  ringtoneStartPending = true;
+  getRingtonePlayer().then((player) => {
+    if (ringtoneStartPending && player) {
+      ringtoneStartPending = false;
+      player.start();
+    }
+  });
+}
+
+function stopRingtone() {
+  ringtoneStartPending = false;
+  ringtonePlayer?.stop?.();
+}
+
+async function resumeRingtone() {
+  const player = ringtonePlayer || (await getRingtonePlayer());
+  if (player?.resume) {
+    await player.resume();
+  }
+}
 let durationTimer = null;
 let endedResetTimer = null;
 let activeSocket = null;
@@ -105,7 +151,7 @@ function startDurationTimer(get, set) {
 }
 
 function handlePageUnload() {
-  ringtonePlayer.stop();
+  stopRingtone();
   clearDurationTimer();
   webrtcManager.cleanup();
 }
@@ -146,7 +192,7 @@ export const useCallStore = create((set, get) => {
 
   function finishCall(reason, { error = null, skipEndedState = false } = {}) {
     callActionSeq += 1;
-    ringtonePlayer.stop();
+    stopRingtone();
     clearDurationTimer();
     clearEndedResetTimer();
     webrtcManager.cleanup();
@@ -250,7 +296,7 @@ export const useCallStore = create((set, get) => {
     const normalizedMode = mode === "video" ? "video" : "audio";
     clearEndedResetTimer();
     clearDurationTimer();
-    ringtonePlayer.stop();
+    stopRingtone();
     callActionSeq += 1;
 
     set({
@@ -280,7 +326,10 @@ export const useCallStore = create((set, get) => {
     // Dependency override hook for automated unit tests
     _configureDeps: ({ manager, ringtone, toastError, toastInfo } = {}) => {
       if (manager) webrtcManager = manager;
-      if (ringtone) ringtonePlayer = ringtone;
+      if (ringtone) {
+        ringtonePlayer = ringtone;
+        ringtoneStartPending = false;
+      }
       if (toastError) notify = toastError;
       if (toastInfo) notifyInfo = toastInfo;
     },
@@ -299,7 +348,7 @@ export const useCallStore = create((set, get) => {
 
     enableRemoteAudio: async () => {
       try {
-        await ringtonePlayer.resume?.();
+        await resumeRingtone();
       } catch {
         // Ignore audio context resume failures
       }
@@ -328,7 +377,7 @@ export const useCallStore = create((set, get) => {
       const callMode = current.mode === "video" ? "video" : "audio";
       const startWithCamera = callMode === "video" && Boolean(withCamera);
       const mySeq = ++callActionSeq;
-      ringtonePlayer.stop();
+      stopRingtone();
       set({
         status: CALL_STATES.CONNECTING,
         isCameraOn: startWithCamera,
@@ -525,7 +574,7 @@ export const useCallStore = create((set, get) => {
         error: null,
       });
 
-      ringtonePlayer.start();
+      startRingtone();
     },
 
     handleCallUnavailable: (payload) => {
@@ -663,7 +712,7 @@ export const useCallStore = create((set, get) => {
 
     resetCallState: () => {
       callActionSeq += 1;
-      ringtonePlayer.stop();
+      stopRingtone();
       clearDurationTimer();
       clearEndedResetTimer();
       webrtcManager.cleanup();
