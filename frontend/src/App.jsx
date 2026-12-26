@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { useAuth, AuthenticateWithRedirectCallback } from "@clerk/react";
 import { useAuthStore } from "./store/useAuthStore.js";
@@ -111,7 +111,11 @@ function App() {
     unsubscribeFromCallEvents,
   ]);
 
+  const { pathname } = useLocation();
   const isBooting = !isLoaded || (isSignedIn && isCheckingAuth && !authUser);
+  const isShellRoute =
+    Boolean(isSignedIn) &&
+    (pathname === "/" || pathname === "/discover" || pathname === "/profile");
 
   return (
     <>
@@ -124,7 +128,7 @@ function App() {
         </div>
       ) : (
         <div className="min-h-dvh bg-void text-text flex flex-col antialiased selection:bg-violet/30 selection:text-text">
-          <Navbar />
+          {!isShellRoute && <Navbar />}
 
           <main className="flex-1 flex flex-col">
             <Routes>
