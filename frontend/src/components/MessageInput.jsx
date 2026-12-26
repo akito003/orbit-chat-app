@@ -225,13 +225,13 @@ const MessageInput = () => {
 
   if (!isAi && selectedUser && !isFriend) {
     return (
-      <div className="p-3.5 w-full border-t border-zinc-800/80 bg-zinc-950/70 backdrop-blur-md">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-zinc-900/80 border border-zinc-800 text-xs">
-          <div className="flex items-center gap-2.5 text-zinc-400">
-            <Lock className="w-4 h-4 text-zinc-500 shrink-0" />
+      <div className="p-3.5 w-full border-t border-rim bg-void/50">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-surface/90 border border-rim text-xs">
+          <div className="flex items-center gap-2.5 text-muted">
+            <Lock className="w-4 h-4 text-muted shrink-0" />
             <span>
               You must be friends with{" "}
-              <span className="text-zinc-200 font-medium">{selectedUser.fullName}</span> to send
+              <span className="text-text font-medium">{selectedUser.fullName}</span> to send
               new messages or media.
             </span>
           </div>
@@ -244,10 +244,10 @@ const MessageInput = () => {
                 onClick={() =>
                   respondToFriendRequest(incomingReq.requestId || incomingReq._id, "accept")
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-success hover:bg-success/90 text-void font-medium transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {isActionBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
                 ) : (
                   <Check className="w-3.5 h-3.5" />
                 )}
@@ -255,15 +255,15 @@ const MessageInput = () => {
               </button>
             ) : outgoingReq ? (
               <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 font-medium">
-                  <Clock className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-void/70 border border-rim text-text font-medium">
+                  <Clock className="w-3.5 h-3.5 text-muted" />
                   <span>Request Sent</span>
                 </span>
                 <button
                   type="button"
                   disabled={isActionBusy}
                   onClick={() => cancelFriendRequest(selectedUser._id)}
-                  className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-void/70 hover:bg-void border border-rim text-text font-medium transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -273,10 +273,10 @@ const MessageInput = () => {
                 type="button"
                 disabled={isActionBusy}
                 onClick={() => sendFriendRequest(selectedUser._id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-button hover:bg-violet text-white font-medium transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {isActionBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
                 ) : (
                   <UserPlus className="w-3.5 h-3.5" />
                 )}
@@ -290,7 +290,7 @@ const MessageInput = () => {
   }
 
   return (
-    <div className="p-3 w-full border-t border-zinc-800/80 bg-zinc-950/60 backdrop-blur-md">
+    <div className="p-3 w-full border-t border-rim bg-void/50">
       {/* Media preview */}
       {mediaPreview && (
         <div className="motion-enter-rise mb-3 flex items-center gap-3">
@@ -301,33 +301,34 @@ const MessageInput = () => {
                 controls
                 muted
                 playsInline
-                className="w-28 h-20 object-cover rounded-xl border border-zinc-700 shadow-md bg-black"
+                className="w-28 h-20 object-cover rounded-xl border border-rim shadow-md bg-void"
               />
             ) : (
               <img
                 src={mediaPreview}
                 alt="Preview"
-                className="w-16 h-16 object-cover rounded-xl border border-zinc-700 shadow-md"
+                className="w-16 h-16 object-cover rounded-xl border border-rim shadow-md"
               />
             )}
             <button
               onClick={removeMedia}
               disabled={isSending}
-              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center border border-zinc-600 transition-colors disabled:opacity-50"
+              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-surface hover:bg-violet/20 text-text flex items-center justify-center border border-rim transition-colors disabled:opacity-50 cursor-pointer"
               type="button"
+              aria-label="Remove attachment"
             >
               <X className="w-3 h-3" />
             </button>
           </div>
           {uploadProgress !== null && (
             <div className="flex-1 max-w-xs space-y-1">
-              <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
+              <div className="flex justify-between text-[11px] text-muted font-mono">
                 <span>Uploading video...</span>
                 <span>{uploadProgress}%</span>
               </div>
-              <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+              <div className="w-full h-1.5 bg-surface rounded-full overflow-hidden">
                 <div
-                  className="h-full w-full origin-left bg-indigo-500 transition-transform duration-150"
+                  className="h-full w-full origin-left bg-violet transition-transform duration-150"
                   style={{
                     transform: `scaleX(${Math.min(
                       100,
@@ -347,7 +348,7 @@ const MessageInput = () => {
           <input
             type="text"
             maxLength={isAi ? 2000 : 4000}
-            className="w-full bg-zinc-900/90 border border-zinc-800 text-zinc-100 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 placeholder-zinc-500 transition-colors"
+            className="w-full bg-surface border border-rim text-text rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-violet placeholder:text-muted/75 transition-colors"
             placeholder={isAi ? "Message Tuesday..." : "Type a message..."}
             value={text}
             onChange={(e) => {
@@ -370,10 +371,10 @@ const MessageInput = () => {
 
               <button
                 type="button"
-                className={`p-2.5 rounded-xl border border-zinc-800 transition-[color,background-color,border-color,transform] duration-200 active:scale-95 ${
+                className={`p-2.5 rounded-xl border border-rim transition-[color,background-color,border-color,transform] duration-200 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet ${
                   mediaPreview
-                    ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
-                    : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80"
+                    ? "text-success bg-success/10 border-success/35"
+                    : "text-muted hover:text-text hover:bg-surface"
                 }`}
                 onClick={() => fileInputRef.current?.click()}
                 title="Attach image or video"
@@ -386,12 +387,12 @@ const MessageInput = () => {
 
         <button
           type="submit"
-          className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md shadow-indigo-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,box-shadow,transform] duration-200 active:scale-95 disabled:active:scale-100"
+          className="p-2.5 bg-violet-button hover:bg-violet text-white rounded-xl shadow-hard disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,box-shadow,transform] duration-200 active:scale-95 disabled:active:scale-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
           disabled={(!text.trim() && !mediaPreview) || isSending || (isAi && isAiLoading)}
           title="Send message"
         >
           {isSending || (isAi && isAiLoading) ? (
-            <Loader2 className="w-5 h-5 animate-spin" />
+            <Loader2 className="w-5 h-5 animate-spin motion-reduce:animate-none" />
           ) : (
             <Send className="w-5 h-5" />
           )}

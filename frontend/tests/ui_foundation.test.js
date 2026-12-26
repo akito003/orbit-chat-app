@@ -89,8 +89,14 @@ async function runTests() {
       "index.css defines all Eclipse @theme tokens, glass, corona shadow-hard, and removes old acid/obsidian tokens"
     );
     assert(
-      indexCss.includes("background: #0f0f0f") && indexCss.includes("color: #f0f0f0"),
-      "Existing base body styles are preserved so current screens remain unchanged"
+      indexCss.includes("--color-success: #34d399") &&
+        indexCss.includes("background: var(--color-void)") &&
+        indexCss.includes("color: var(--color-text)") &&
+        !indexCss.includes("#0f0f0f") &&
+        !indexCss.includes("#f0f0f0") &&
+        !indexCss.includes("#6366f1") &&
+        !indexCss.includes("#4f46e5"),
+      "index.css defines --color-success and migrates legacy :root/body colors to Eclipse tokens"
     );
   }
 

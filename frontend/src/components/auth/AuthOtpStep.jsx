@@ -18,10 +18,12 @@ const AuthOtpStep = ({
   onBack,
   backLabel = "Back to Sign In",
   submitClassName = "",
+  staggerItems = true,
 }) => {
+  const staggerAttr = staggerItems ? { "data-form-stagger": "" } : {};
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-5">
-      <div data-form-stagger>
+      <div {...staggerAttr}>
         <TextField
           id={id}
           label={label}
@@ -38,7 +40,7 @@ const AuthOtpStep = ({
         />
       </div>
 
-      <div data-form-stagger>
+      <div {...staggerAttr}>
         <Button
           type="submit"
           variant="primary"
@@ -52,7 +54,7 @@ const AuthOtpStep = ({
 
       {(onResend || onBack) && (
         <div
-          data-form-stagger
+          {...staggerAttr}
           className="flex flex-wrap items-center justify-between gap-2 pt-1"
         >
           {onResend ? (
@@ -63,7 +65,7 @@ const AuthOtpStep = ({
               className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-mono text-violet-300 hover:text-text hover:underline disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet rounded-lg cursor-pointer"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${isResending ? "animate-spin" : ""}`}
+                className={`w-3.5 h-3.5 ${isResending ? "animate-spin motion-reduce:animate-none" : ""}`}
                 aria-hidden="true"
               />
               <span>{isResending ? resendingLabel : resendLabel}</span>

@@ -23,6 +23,7 @@ const ModalDialog = ({
   const closeAnimationRef = useRef(null);
   const pressedOutsideRef = useRef(false);
   const suppressNativeCloseRef = useRef(false);
+  const previousFocusRef = useRef(null);
   const isOpenRef = useRef(isOpen);
   const onCloseRef = useRef(onClose);
   const reducedMotion = usePrefersReducedMotion();
@@ -42,6 +43,22 @@ const ModalDialog = ({
     panel.style.transform = "";
   }, []);
 
+  const restorePreviousFocus = useCallback(() => {
+    const target = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (
+      target &&
+      target.isConnected !== false &&
+      typeof target.focus === "function"
+    ) {
+      try {
+        target.focus();
+      } catch {
+        // Ignore focus errors if element is no longer focusable
+      }
+    }
+  }, []);
+
   const closeDialogNow = useCallback(() => {
     const dialog = dialogRef.current;
     closeAnimationRef.current = null;
@@ -54,7 +71,8 @@ const ModalDialog = ({
       dialog.dataset.motionState = "closed";
     }
     resetPanelStyles();
-  }, [resetPanelStyles]);
+    restorePreviousFocus();
+  }, [resetPanelStyles, restorePreviousFocus]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -69,6 +87,9 @@ const ModalDialog = ({
       closeAnimationRef.current = null;
 
       if (!dialog.open && typeof dialog.showModal === "function") {
+        if (typeof document !== "undefined" && document.activeElement !== dialog) {
+          previousFocusRef.current = document.activeElement;
+        }
         dialog.showModal();
       }
       dialog.dataset.motionState = "open";
@@ -76,6 +97,8 @@ const ModalDialog = ({
       if (reducedMotion) {
         resetPanelStyles();
       } else {
+        panel.style.opacity = "0";
+        panel.style.transform = "translateY(10px) scale(0.985)";
         openAnimationRef.current = animate(panel, {
           opacity: [0, 1],
           translateY: [10, 0],
@@ -122,9 +145,10 @@ const ModalDialog = ({
       if (dialog?.open) {
         suppressNativeCloseRef.current = true;
         dialog.close();
+        restorePreviousFocus();
       }
     };
-  }, []);
+  }, [restorePreviousFocus]);
 
   const requestClose = useCallback(() => {
     onCloseRef.current?.();
@@ -173,7 +197,7 @@ const ModalDialog = ({
       onClose={handleNativeClose}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 border-0 text-zinc-100 focus:outline-none`}
+      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 border-0 text-text focus:outline-none`}
     >
       <div ref={panelRef} className="w-full">
         {children}

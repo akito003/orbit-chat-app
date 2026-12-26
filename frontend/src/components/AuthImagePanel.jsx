@@ -2,9 +2,9 @@ import { useId, useRef } from "react";
 import { animate, createMotionPath } from "animejs";
 import {
   fadeAndRise,
-  prefersReducedMotion,
   staggerList,
 } from "../lib/motion.js";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
 import { useIsomorphicLayoutEffect } from "../lib/useIsomorphicLayoutEffect.js";
 import { APP_NAME } from "../lib/brand.js";
 import { CheckCheck } from "lucide-react";
@@ -22,13 +22,14 @@ const AuthImagePanel = ({
   const orbitDotRef = useRef(null);
   const dotsRef = useRef(null);
   const gradientId = useId();
+  const reducedMotion = usePrefersReducedMotion();
 
   useIsomorphicLayoutEffect(() => {
     const root = containerRef.current;
     if (!root) return;
 
     const cleanups = [];
-    const reduced = prefersReducedMotion();
+    const reduced = reducedMotion;
 
     // 1. Staggered entrance for left-side blocks
     const revealNodes = root.querySelectorAll("[data-auth-reveal]");
@@ -98,7 +99,7 @@ const AuthImagePanel = ({
         }
       }
     };
-  }, []);
+  }, [reducedMotion]);
 
   return (
     <section

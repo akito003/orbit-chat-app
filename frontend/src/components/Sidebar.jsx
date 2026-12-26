@@ -30,7 +30,7 @@ import { formatConversationTime } from "../lib/utils.js";
 
 function renderLastMessagePreview(lastMsg, emptyLabel, authUserId = null) {
   if (!lastMsg) {
-    return <span className="text-zinc-600 italic">{emptyLabel}</span>;
+    return <span className="text-muted/70 italic">{emptyLabel}</span>;
   }
   const callPreview = getCallSidebarPreview(lastMsg, { authUserId });
   if (callPreview) {
@@ -43,7 +43,7 @@ function renderLastMessagePreview(lastMsg, emptyLabel, authUserId = null) {
     return (
       <span
         className={`inline-flex items-center gap-1 ${
-          callPreview.isMissed ? "text-rose-400" : "text-zinc-400"
+          callPreview.isMissed ? "text-danger" : "text-muted"
         }`}
       >
         <CallIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -53,7 +53,7 @@ function renderLastMessagePreview(lastMsg, emptyLabel, authUserId = null) {
   }
   if (lastMsg.image && !lastMsg.text) {
     return (
-      <span className="inline-flex items-center gap-1 text-zinc-400">
+      <span className="inline-flex items-center gap-1 text-muted">
         <span>📷</span>
         <span>Photo</span>
       </span>
@@ -61,7 +61,7 @@ function renderLastMessagePreview(lastMsg, emptyLabel, authUserId = null) {
   }
   if (lastMsg.video && !lastMsg.text) {
     return (
-      <span className="inline-flex items-center gap-1 text-zinc-400">
+      <span className="inline-flex items-center gap-1 text-muted">
         <span>🎥</span>
         <span>Video</span>
       </span>
@@ -88,10 +88,10 @@ const ConversationRow = ({
     type="button"
     onClick={() => onSelect(user)}
     data-conversation-row={user._id}
-    className={`motion-row-enter w-full p-2.5 sm:p-3 flex items-center gap-3 transition-colors duration-200 relative text-left group cursor-pointer active:scale-[0.99] ${
+    className={`motion-row-enter w-full p-2.5 sm:p-3 flex items-center gap-3 transition-colors duration-200 relative text-left group cursor-pointer active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet ${
       isSelected
-        ? "bg-zinc-800/80"
-        : "hover:bg-zinc-900/60"
+        ? "bg-violet/15"
+        : "hover:bg-surface/80"
     }`}
     title={user.fullName}
   >
@@ -100,18 +100,18 @@ const ConversationRow = ({
         <img
           src={user.profilePic}
           alt={user.fullName}
-          className="w-11 h-11 object-cover rounded-full border border-zinc-800"
+          className="w-11 h-11 object-cover rounded-full border border-rim"
         />
       ) : (
-        <div className="w-11 h-11 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/20 flex items-center justify-center font-bold text-sm">
+        <div className="w-11 h-11 rounded-full bg-violet/15 text-violet-300 border border-violet/25 flex items-center justify-center font-bold text-sm">
           {user.fullName?.charAt(0)?.toUpperCase() || "U"}
         </div>
       )}
       {allowPresence && isOnline && (
-        <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 rounded-full ring-2 ring-zinc-950" />
+        <span className="absolute bottom-0 right-0 w-3 h-3 bg-success rounded-full ring-2 ring-void" />
       )}
       {unreadCount > 0 && (
-        <span className="motion-badge-enter hidden md:flex lg:hidden absolute -top-1 -right-1 min-w-4 h-4 px-1 items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[9px] shadow-sm">
+        <span className="motion-badge-enter hidden md:flex lg:hidden absolute -top-1 -right-1 min-w-4 h-4 px-1 items-center justify-center rounded-full bg-crimson text-void font-bold text-[9px] shadow-sm">
           {unreadCount > 9 ? "9+" : unreadCount}
         </span>
       )}
@@ -121,7 +121,7 @@ const ConversationRow = ({
       <div className="flex items-center justify-between gap-1 mb-0.5">
         <span
           className={`font-medium text-sm truncate ${
-            unreadCount > 0 ? "text-white font-semibold" : "text-zinc-200"
+            unreadCount > 0 ? "text-text font-semibold" : "text-text/90"
           }`}
         >
           {user.fullName}
@@ -129,7 +129,7 @@ const ConversationRow = ({
         {lastMsg?.createdAt && (
           <span
             className={`text-[11px] font-mono shrink-0 ${
-              unreadCount > 0 ? "text-indigo-400 font-medium" : "text-zinc-500"
+              unreadCount > 0 ? "text-corona font-medium" : "text-muted"
             }`}
           >
             {formatConversationTime(lastMsg.createdAt)}
@@ -140,14 +140,14 @@ const ConversationRow = ({
       <div className="flex items-center justify-between gap-1">
         <p
           className={`text-xs truncate max-w-[155px] ${
-            unreadCount > 0 ? "text-zinc-200 font-medium" : "text-zinc-500"
+            unreadCount > 0 ? "text-text font-medium" : "text-muted"
           }`}
         >
           {renderLastMessagePreview(lastMsg, emptyLabel, authUserId)}
         </p>
 
         {unreadCount > 0 && (
-          <span className="motion-badge-enter shrink-0 min-w-5 h-5 px-1.5 flex items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[10px] shadow-sm">
+          <span className="motion-badge-enter shrink-0 min-w-5 h-5 px-1.5 flex items-center justify-center rounded-full bg-crimson text-void font-bold text-[10px] shadow-sm">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
@@ -156,7 +156,7 @@ const ConversationRow = ({
 
     <span
       aria-hidden="true"
-      className={`pointer-events-none absolute right-0 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-indigo-500 transition-opacity duration-200 ${
+      className={`pointer-events-none absolute right-0 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-violet transition-opacity duration-200 ${
         isSelected ? "opacity-100" : "opacity-0"
       }`}
     />
@@ -301,13 +301,13 @@ const Sidebar = () => {
   const totalPendingRequests = incomingRequests.length + outgoingRequests.length;
 
   return (
-    <aside className="h-full w-full md:w-20 lg:w-72 border-r border-zinc-800/80 flex flex-col transition-all duration-200 bg-zinc-950/40">
+    <aside className="h-full w-full md:w-20 lg:w-72 border-r border-rim flex flex-col bg-void/40">
       {/* Header */}
-      <div className="border-b border-zinc-800/80 w-full p-4 space-y-3">
+      <div className="border-b border-rim w-full p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Users className="w-5 h-5 text-indigo-400 shrink-0" />
-            <span className="font-semibold text-zinc-100 inline md:hidden lg:inline text-sm truncate">
+            <Users className="w-5 h-5 text-violet-300 shrink-0" />
+            <span className="font-semibold text-text inline md:hidden lg:inline text-sm truncate">
               Messages
             </span>
           </div>
@@ -315,13 +315,13 @@ const Sidebar = () => {
             <button
               type="button"
               onClick={() => setIsRequestsOpen(true)}
-              className="relative p-1.5 rounded-lg text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/80 transition-colors cursor-pointer"
+              className="relative p-1.5 rounded-lg text-muted hover:text-violet-300 hover:bg-surface transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
               title="Friend Requests"
               aria-label="Open Friend Requests"
             >
               <UserCheck className="w-4 h-4" />
               {incomingRequests.length > 0 && (
-                <span className="motion-badge-enter absolute -top-1 -right-1 min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[9px]">
+                <span className="motion-badge-enter absolute -top-1 -right-1 min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-crimson text-void font-bold text-[9px]">
                   {incomingRequests.length > 9 ? "9+" : incomingRequests.length}
                 </span>
               )}
@@ -329,7 +329,7 @@ const Sidebar = () => {
             <button
               type="button"
               onClick={() => setIsDiscoverOpen(true)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/80 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-muted hover:text-violet-300 hover:bg-surface transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
               title="Discover People"
               aria-label="Discover People"
             >
@@ -340,28 +340,28 @@ const Sidebar = () => {
 
         {/* Search */}
         <div className="relative block md:hidden lg:block">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <input
             type="text"
             placeholder="Filter friends & chats..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 bg-zinc-900/80 border border-zinc-800 rounded-lg text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
+            className="w-full pl-9 pr-3 py-1.5 bg-surface border border-rim rounded-lg text-xs text-text placeholder:text-muted/75 focus:outline-none focus:border-violet transition-colors"
           />
         </div>
 
         {/* Online filter toggle */}
         <div className="flex md:hidden lg:flex items-center justify-between pt-0.5">
-          <label className="cursor-pointer flex items-center gap-2 text-xs text-zinc-400 select-none">
+          <label className="cursor-pointer flex items-center gap-2 text-xs text-muted select-none">
             <input
               type="checkbox"
               checked={showOnlineOnly}
               onChange={(e) => setShowOnlineOnly(e.target.checked)}
-              className="w-3.5 h-3.5 rounded bg-zinc-900 border-zinc-700 text-indigo-600 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-indigo-600"
+              className="w-3.5 h-3.5 rounded bg-surface border-rim text-violet focus:ring-0 focus:ring-offset-0 cursor-pointer accent-violet"
             />
             <span>Show online only</span>
           </label>
-          <span className="text-[11px] text-zinc-500 font-mono">
+          <span className="text-[11px] text-muted font-mono">
             ({onlineFriendCount} online)
           </span>
         </div>
@@ -370,7 +370,7 @@ const Sidebar = () => {
       {/* Scrollable Sections */}
       <div
         ref={scrollAreaRef}
-        className="overflow-y-auto w-full py-2 flex-1 scrollbar-thin scrollbar-thumb-zinc-800"
+        className="overflow-y-auto w-full py-2 flex-1 scrollbar-thin scrollbar-thumb-rim"
       >
         {/* Tuesday AI Companion (separate section) */}
         <div className="px-2 mb-2">
@@ -378,43 +378,43 @@ const Sidebar = () => {
             type="button"
             onClick={() => setSelectedUser(TUESDAY_USER)}
             data-conversation-row={TUESDAY_USER._id}
-            className={`motion-row-enter w-full p-2.5 rounded-xl flex items-center gap-3 transition-all relative text-left group cursor-pointer active:scale-[0.99] ${
+            className={`motion-row-enter w-full p-2.5 rounded-xl flex items-center gap-3 transition-colors relative text-left group cursor-pointer active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet ${
               selectedUser?._id === TUESDAY_USER._id
-                ? "bg-violet-950/40 border border-violet-500/40 shadow-lg shadow-violet-950/20"
-                : "hover:bg-zinc-900/70 border border-transparent"
+                ? "bg-outgoing border border-violet/45"
+                : "hover:bg-surface/80 border border-transparent"
             }`}
             title="Tuesday"
           >
             <div className="relative mx-auto md:mx-auto lg:mx-0 shrink-0">
-              <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-violet-600 via-indigo-600 to-fuchsia-500 flex items-center justify-center shadow-md shadow-violet-600/25 group-hover:scale-105 transition-transform">
+              <div className="w-11 h-11 rounded-full eclipse-ring flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
                 <Sparkles className="w-5 h-5 text-white" />
               </div>
-              <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-fuchsia-400 rounded-full ring-2 ring-zinc-950" />
+              <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-corona rounded-full ring-2 ring-void" />
             </div>
 
             <div className="block md:hidden lg:block text-left min-w-0 flex-1">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-zinc-100 group-hover:text-white transition-colors">
+                <span className="font-semibold text-sm text-text">
                   Tuesday
                 </span>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-violet/20 text-violet-300 border border-violet/35">
                   AI
                 </span>
               </div>
-              <p className="text-xs text-zinc-500 truncate">Active</p>
+              <p className="text-xs text-muted truncate">Active</p>
             </div>
           </button>
         </div>
 
         {/* 1. FRIENDS SECTION */}
         <div className="flex md:hidden lg:flex items-center gap-2 px-4 py-1.5 mt-1">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-muted">
             Friends
           </span>
-          <span className="text-[10px] font-mono text-zinc-600">
+          <span className="text-[10px] font-mono text-muted/70">
             ({friends.length})
           </span>
-          <div className="flex-1 h-px bg-zinc-800/80" />
+          <div className="flex-1 h-px bg-rim" />
         </div>
 
         {friendsList.map((friend) => (
@@ -437,7 +437,7 @@ const Sidebar = () => {
         ))}
 
         {friendsList.length === 0 && (
-          <div className="block md:hidden lg:block text-center text-zinc-500 py-5 px-4 text-xs space-y-2">
+          <div className="block md:hidden lg:block text-center text-muted py-5 px-4 text-xs space-y-2">
             <p>
               {friends.length === 0
                 ? "No friends yet. Discover people to connect."
@@ -447,7 +447,7 @@ const Sidebar = () => {
               <button
                 type="button"
                 onClick={() => setIsDiscoverOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600/15 border border-indigo-500/20 text-indigo-400 hover:bg-indigo-600/25 transition-colors text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet/15 border border-violet/35 text-violet-300 hover:bg-violet/25 transition-colors text-xs font-medium cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Discover People</span>
@@ -458,15 +458,15 @@ const Sidebar = () => {
 
         {/* 2. DIRECT MESSAGES SECTION */}
         <div className="flex md:hidden lg:flex items-center gap-2 px-4 py-1.5 mt-2">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-muted">
             Direct Messages
           </span>
           {dmOnlyConversations.length > 0 && (
-            <span className="text-[10px] font-mono text-zinc-600">
+            <span className="text-[10px] font-mono text-muted/70">
               ({dmOnlyConversations.length})
             </span>
           )}
-          <div className="flex-1 h-px bg-zinc-800/80" />
+          <div className="flex-1 h-px bg-rim" />
         </div>
 
         {dmOnlyConversations.map((user) => (
@@ -485,7 +485,7 @@ const Sidebar = () => {
         ))}
 
         {dmOnlyConversations.length === 0 && (
-          <div className="block md:hidden lg:block px-4 py-2.5 text-[11px] text-zinc-600 flex items-center gap-1.5">
+          <div className="block md:hidden lg:block px-4 py-2.5 text-[11px] text-muted/80 flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
             <span>
               {users.length > 0
@@ -503,7 +503,7 @@ const Sidebar = () => {
               onClick={() => setIsRequestsExpanded((prev) => !prev)}
               aria-expanded={isRequestsExpanded}
               aria-controls="sidebar-friend-requests"
-              className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-muted hover:text-text transition-colors cursor-pointer"
             >
               {isRequestsExpanded ? (
                 <ChevronDown className="w-3 h-3" />
@@ -512,7 +512,7 @@ const Sidebar = () => {
               )}
               <span>Friend Requests</span>
               {incomingRequests.length > 0 && (
-                <span className="motion-badge-enter px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[9px] font-bold">
+                <span className="motion-badge-enter px-1.5 py-0.2 rounded-full bg-crimson text-void text-[9px] font-bold">
                   {incomingRequests.length}
                 </span>
               )}
@@ -520,7 +520,7 @@ const Sidebar = () => {
             <button
               type="button"
               onClick={() => setIsRequestsOpen(true)}
-              className="text-[10px] font-mono text-indigo-400 hover:text-indigo-300 cursor-pointer"
+              className="text-[10px] font-mono text-violet-300 hover:text-text cursor-pointer"
             >
               View all
             </button>
@@ -536,7 +536,7 @@ const Sidebar = () => {
             <div className="motion-collapse__inner">
               <div className="space-y-1.5">
                 {totalPendingRequests === 0 ? (
-                <p className="px-2 py-2 text-[11px] text-zinc-600">
+                <p className="px-2 py-2 text-[11px] text-muted/80">
                   No pending requests
                 </p>
                 ) : (
@@ -549,17 +549,17 @@ const Sidebar = () => {
                     return (
                       <div
                         key={reqId}
-                        className="p-2 rounded-xl bg-zinc-900/70 border border-zinc-800/80 flex items-center justify-between gap-2"
+                        className="p-2 rounded-xl bg-surface/90 border border-rim flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0 flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/20 flex items-center justify-center font-bold text-xs shrink-0">
+                          <div className="w-7 h-7 rounded-full bg-violet/15 text-violet-300 border border-violet/25 flex items-center justify-center font-bold text-xs shrink-0">
                             {user.fullName?.charAt(0)?.toUpperCase() || "U"}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-medium text-zinc-200 truncate">
+                            <p className="text-xs font-medium text-text truncate">
                               {user.fullName}
                             </p>
-                            <p className="text-[10px] text-indigo-400">
+                            <p className="text-[10px] text-violet-300">
                               Incoming request
                             </p>
                           </div>
@@ -570,12 +570,12 @@ const Sidebar = () => {
                             type="button"
                             disabled={isBusy}
                             onClick={() => respondToFriendRequest(reqId, "accept")}
-                            className="p-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 transition-colors disabled:opacity-50 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-success/20 hover:bg-success/35 text-success transition-colors disabled:opacity-50 cursor-pointer"
                             title="Accept"
                             aria-label={`Accept request from ${user.fullName}`}
                           >
                             {isBusy ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
                             ) : (
                               <Check className="w-3.5 h-3.5" />
                             )}
@@ -584,7 +584,7 @@ const Sidebar = () => {
                             type="button"
                             disabled={isBusy}
                             onClick={() => respondToFriendRequest(reqId, "reject")}
-                            className="p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 transition-colors disabled:opacity-50 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-void/70 hover:bg-danger/20 text-muted hover:text-danger transition-colors disabled:opacity-50 cursor-pointer"
                             title="Reject"
                             aria-label={`Reject request from ${user.fullName}`}
                           >
@@ -603,17 +603,17 @@ const Sidebar = () => {
                     return (
                       <div
                         key={reqId}
-                        className="p-2 rounded-xl bg-zinc-900/40 border border-zinc-800/60 flex items-center justify-between gap-2"
+                        className="p-2 rounded-xl bg-surface/60 border border-rim flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0 flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700 flex items-center justify-center font-bold text-xs shrink-0">
+                          <div className="w-7 h-7 rounded-full bg-void/70 text-text border border-rim flex items-center justify-center font-bold text-xs shrink-0">
                             {user.fullName?.charAt(0)?.toUpperCase() || "U"}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-medium text-zinc-300 truncate">
+                            <p className="text-xs font-medium text-text truncate">
                               {user.fullName}
                             </p>
-                            <p className="text-[10px] text-zinc-500 flex items-center gap-1">
+                            <p className="text-[10px] text-muted flex items-center gap-1">
                               <Clock className="w-2.5 h-2.5" />
                               <span>Request Sent</span>
                             </p>
@@ -624,12 +624,12 @@ const Sidebar = () => {
                           type="button"
                           disabled={isBusy}
                           onClick={() => cancelFriendRequest(user._id)}
-                          className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors disabled:opacity-50 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-void/70 hover:bg-void text-muted hover:text-text transition-colors disabled:opacity-50 cursor-pointer"
                           title="Cancel request"
                           aria-label={`Cancel request to ${user.fullName}`}
                         >
                           {isBusy ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
                           ) : (
                             <X className="w-3.5 h-3.5" />
                           )}

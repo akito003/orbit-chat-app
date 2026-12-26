@@ -80,7 +80,7 @@ async function runTests() {
       html.includes('data-receipt-status="sent"') &&
         html.includes('aria-label="Sent"') &&
         html.includes('title="Sent"') &&
-        html.includes("text-zinc-500"),
+        html.includes("text-muted"),
       "1. Newly created outgoing message with receiptsTracked: true and null receipt fields renders Sent indicator"
     );
   }
@@ -103,7 +103,7 @@ async function runTests() {
     assert(
       html.includes('data-receipt-status="delivered"') &&
         html.includes('aria-label="Delivered"') &&
-        html.includes("text-zinc-400"),
+        html.includes("text-text/75"),
       "2. Delivered outgoing message renders Delivered indicator"
     );
   }
@@ -139,8 +139,8 @@ async function runTests() {
     assert(
       html.includes('data-receipt-status="seen"') &&
         html.includes('aria-label="Seen"') &&
-        html.includes("text-sky-400"),
-      "3. Seen outgoing message renders blue Seen indicator"
+        html.includes("text-violet-300"),
+      "3. Seen outgoing message renders Seen indicator in Eclipse violet accent"
     );
     assert(
       seenOnlyHtml.includes('data-receipt-status="seen"') &&

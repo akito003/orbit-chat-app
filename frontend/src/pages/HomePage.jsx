@@ -12,10 +12,10 @@ const HomePage = () => {
   const chatIsInactive = !isDesktop && !selectedUser;
 
   return (
-    <div className="h-dvh bg-zinc-950 pt-16 flex flex-col">
+    <div className="h-dvh bg-void pt-16 flex flex-col">
       <ConnectionBanner />
       <div className="flex-1 min-h-0 flex items-center justify-center px-0 sm:px-4 sm:py-4">
-        <div className="relative bg-zinc-900/40 border-0 sm:border border-zinc-800/80 rounded-none sm:rounded-2xl w-full max-w-7xl h-full shadow-2xl flex overflow-hidden backdrop-blur-md">
+        <div className="relative glass rounded-none sm:rounded-2xl border-0 sm:border border-rim w-full max-w-7xl h-full shadow-2xl flex overflow-hidden">
           {/* Sidebar / chat use a mobile track; desktop keeps both panes visible. */}
           <div
             data-home-pane="sidebar"

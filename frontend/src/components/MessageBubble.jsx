@@ -20,17 +20,17 @@ const RECEIPT_META = {
   sent: {
     label: "Sent",
     Icon: Check,
-    className: "text-zinc-500",
+    className: "text-muted",
   },
   delivered: {
     label: "Delivered",
     Icon: CheckCheck,
-    className: "text-zinc-400",
+    className: "text-text/75",
   },
   seen: {
     label: "Seen",
     Icon: CheckCheck,
-    className: "text-sky-400",
+    className: "text-violet-300",
   },
 };
 
@@ -43,9 +43,9 @@ const CALL_ICON_MAP = {
 };
 
 const CALL_TONE_CLASSES = {
-  default: "text-zinc-100 border-zinc-700/60 bg-zinc-900/90",
-  missed: "text-rose-300 border-rose-500/30 bg-rose-950/30",
-  muted: "text-zinc-300 border-zinc-700/60 bg-zinc-900/80",
+  default: "text-text border-rim bg-surface/95",
+  missed: "text-danger border-danger/35 bg-danger/10",
+  muted: "text-muted border-rim bg-surface/90",
 };
 
 const CallMessageBubble = ({
@@ -92,8 +92,8 @@ const CallMessageBubble = ({
         <span
           className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
             tone === "missed"
-              ? "bg-rose-500/20 text-rose-300"
-              : "bg-zinc-800 text-zinc-200"
+              ? "bg-danger/20 text-danger"
+              : "bg-void/60 text-text border border-rim"
           }`}
         >
           <Icon className="w-4 h-4" aria-hidden="true" />
@@ -101,7 +101,7 @@ const CallMessageBubble = ({
 
         <div className="min-w-0">
           <p className="text-xs font-medium leading-tight">{label}</p>
-          <p className="text-[10px] text-zinc-500 font-mono mt-0.5">
+          <p className="text-[10px] text-muted font-mono mt-0.5">
             {formatMessageTime(message.createdAt)}
           </p>
         </div>
@@ -122,7 +122,7 @@ const CallMessageBubble = ({
                 ? "Call already in progress"
                 : "Call back"
             }
-            className="ml-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-600/30 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-indigo-600/20 shrink-0"
+            className="ml-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-violet/15 border border-violet/35 text-violet-300 hover:bg-violet/25 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-violet/15 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
           >
             Call back
           </button>
@@ -187,17 +187,17 @@ const MessageBubble = ({
       {!isOwn && (
         <div className="shrink-0 mb-1">
           {selectedUser.isAi ? (
-            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-violet-600 via-indigo-600 to-fuchsia-500 flex items-center justify-center shadow-sm">
+            <div className="w-7 h-7 rounded-full eclipse-ring flex items-center justify-center shadow-sm">
               <Sparkles className="w-3.5 h-3.5 text-white" />
             </div>
           ) : selectedUser.profilePic ? (
             <img
               src={selectedUser.profilePic}
               alt={selectedUser.fullName}
-              className="w-7 h-7 rounded-full object-cover border border-zinc-800"
+              className="w-7 h-7 rounded-full object-cover border border-rim"
             />
           ) : (
-            <div className="w-7 h-7 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/20 flex items-center justify-center font-bold text-xs">
+            <div className="w-7 h-7 rounded-full bg-violet/15 text-violet-300 border border-violet/25 flex items-center justify-center font-bold text-xs">
               {selectedUser.fullName?.charAt(0)?.toUpperCase() || "U"}
             </div>
           )}
@@ -213,10 +213,10 @@ const MessageBubble = ({
         <div
           className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words shadow-sm ${
             isOwn
-              ? "bg-indigo-600 text-white rounded-br-xs"
+              ? "bg-outgoing text-text border border-violet/45 rounded-br-xs"
               : selectedUser.isAi
-              ? "bg-zinc-800/95 text-zinc-100 rounded-bl-xs border border-violet-500/30 shadow-violet-950/10"
-              : "bg-zinc-800/90 text-zinc-100 rounded-bl-xs border border-zinc-700/40"
+              ? "bg-surface/95 text-text rounded-bl-xs border border-violet/35"
+              : "bg-surface/95 text-text rounded-bl-xs border border-rim"
           }`}
         >
           {message.image && (
@@ -238,7 +238,7 @@ const MessageBubble = ({
                 controls
                 playsInline
                 preload="metadata"
-                className="max-h-72 w-full rounded-xl bg-black"
+                className="max-h-72 w-full rounded-xl bg-void"
               />
             </div>
           )}
@@ -247,7 +247,7 @@ const MessageBubble = ({
 
         {/* Timestamp & Receipt Status */}
         <div className="flex items-center gap-1 mt-1 px-1">
-          <span className="text-[10px] text-zinc-500 font-mono">
+          <span className="text-[10px] text-muted font-mono">
             {formatMessageTime(message.createdAt)}
           </span>
           {receiptMeta && (

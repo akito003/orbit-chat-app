@@ -19,20 +19,21 @@ const Navbar = () => {
   };
 
   return (
-    <header className="bg-zinc-950/80 border-b border-zinc-800/80 fixed w-full top-0 z-40 backdrop-blur-lg">
+    <header className="bg-void/80 border-b border-rim fixed w-full top-0 z-40 backdrop-blur-lg">
       <div className="container mx-auto px-4 h-16">
         <div className="flex items-center justify-between h-full">
           {/* Logo */}
           <div className="flex items-center gap-8">
             <Link
               to="/"
-              className="flex items-center gap-2.5 hover:opacity-90 transition-all group"
+              className="flex items-center gap-2.5 hover:opacity-90 transition-opacity group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet rounded-lg"
             >
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform">
+              <div className="w-9 h-9 rounded-xl bg-violet-button flex items-center justify-center shadow-hard group-hover:scale-105 transition-transform">
                 <Zap className="w-5 h-5 text-white fill-white" />
               </div>
-              <span className="text-lg font-bold tracking-tight bg-gradient-to-r from-zinc-100 to-zinc-400 bg-clip-text text-transparent">
+              <span className="text-lg font-display font-bold lowercase tracking-tight text-text">
                 {APP_NAME}
+                <span className="text-corona" aria-hidden="true">.</span>
               </span>
             </Link>
           </div>
@@ -43,16 +44,16 @@ const Navbar = () => {
               <>
                 <Link
                   to="/profile"
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-colors border border-transparent hover:border-zinc-700/50"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium text-text hover:bg-surface transition-colors border border-transparent hover:border-rim focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
                 >
                   {authUser.profilePic ? (
                     <img
                       src={authUser.profilePic}
                       alt={authUser.fullName}
-                      className="w-7 h-7 rounded-full object-cover border border-indigo-500/30"
+                      className="w-7 h-7 rounded-full object-cover border border-violet/40"
                     />
                   ) : (
-                    <div className="w-7 h-7 rounded-full bg-indigo-600/30 text-indigo-400 flex items-center justify-center text-xs font-bold border border-indigo-500/30">
+                    <div className="w-7 h-7 rounded-full bg-violet/20 text-violet-300 flex items-center justify-center text-xs font-bold border border-violet/35">
                       {authUser.fullName?.charAt(0)?.toUpperCase() || "U"}
                     </div>
                   )}
@@ -61,7 +62,7 @@ const Navbar = () => {
 
                 <button
                   onClick={handleLogout}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors border border-transparent hover:border-rose-500/20"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium text-muted hover:text-danger hover:bg-danger/10 transition-colors border border-transparent hover:border-danger/25 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
                   title="Logout"
                 >
                   <LogOut className="w-4 h-4" />

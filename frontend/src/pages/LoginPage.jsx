@@ -9,7 +9,8 @@ import {
   resendClientTrustCode,
   submitClientTrustCode,
 } from "../lib/clerkLoginFlow.js";
-import { prefersReducedMotion, staggerList } from "../lib/motion.js";
+import { staggerList } from "../lib/motion.js";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
 import { useIsomorphicLayoutEffect } from "../lib/useIsomorphicLayoutEffect.js";
 import { APP_NAME } from "../lib/brand.js";
 import { AuthOtpStep, AuthShell } from "../components/auth/index.js";
@@ -41,6 +42,7 @@ const LoginPage = () => {
   const shakeAnimRef = useRef(null);
   const { isLoaded, signIn, setActive } = useSignIn();
   const navigate = useNavigate();
+  const reducedMotion = usePrefersReducedMotion();
 
   // Staggered entrance animation for form fields on mount and step switch
   useIsomorphicLayoutEffect(() => {
@@ -54,18 +56,18 @@ const LoginPage = () => {
       duration: 380,
       step: 55,
       start: 60,
-      reducedMotion: prefersReducedMotion(),
+      reducedMotion,
     });
 
     return () => {
       handle?.cancel?.();
       shakeAnimRef.current?.cancel?.();
     };
-  }, [pendingVerification]);
+  }, [pendingVerification, reducedMotion]);
 
   const triggerErrorShake = () => {
     const el = formCardRef.current;
-    if (!el || prefersReducedMotion()) return;
+    if (!el || reducedMotion) return;
     shakeAnimRef.current?.cancel?.();
     shakeAnimRef.current = animate(el, {
       translateX: [0, -8, 8, -5, 5, 0],

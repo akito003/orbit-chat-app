@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { animate } from "animejs";
-import { prefersReducedMotion } from "../../lib/motion.js";
+import { usePrefersReducedMotion } from "../../lib/useMediaQuery.js";
 import { useIsomorphicLayoutEffect } from "../../lib/useIsomorphicLayoutEffect.js";
 import { evaluatePasswordStrength } from "./passwordStrength.js";
 
@@ -9,7 +9,7 @@ const LEVEL_META = {
   1: { colorClass: "bg-danger", textClass: "text-danger" },
   2: { colorClass: "bg-corona", textClass: "text-corona" },
   3: { colorClass: "bg-violet", textClass: "text-violet-300" },
-  4: { colorClass: "bg-emerald-400", textClass: "text-emerald-300" },
+  4: { colorClass: "bg-success", textClass: "text-success" },
 };
 
 const PasswordStrengthMeter = ({ password = "" }) => {
@@ -17,11 +17,12 @@ const PasswordStrengthMeter = ({ password = "" }) => {
   const meta = LEVEL_META[score] || LEVEL_META[0];
   const barRef = useRef(null);
   const prevScoreRef = useRef(score);
+  const reducedMotion = usePrefersReducedMotion();
 
   useIsomorphicLayoutEffect(() => {
     const container = barRef.current;
     if (!container) return;
-    if (prefersReducedMotion()) {
+    if (reducedMotion) {
       prevScoreRef.current = score;
       return;
     }
@@ -44,7 +45,7 @@ const PasswordStrengthMeter = ({ password = "" }) => {
     return () => {
       anim?.cancel?.();
     };
-  }, [score]);
+  }, [score, reducedMotion]);
 
   return (
     <div className="space-y-1.5 pt-0.5" data-strength-score={score}>

@@ -8,6 +8,12 @@ export const TUESDAY_USER = {
   isAi: true,
 };
 
+let clientMsgCounter = 0;
+function nextAiClientId() {
+  clientMsgCounter += 1;
+  return `ai-client-${Date.now()}-${clientMsgCounter}`;
+}
+
 export const useAiStore = create((set, get) => ({
   aiMessages: [],
   isAiLoading: false,
@@ -30,9 +36,11 @@ export const useAiStore = create((set, get) => ({
     const { aiMessages } = get();
     if (!text || !text.trim()) return;
 
-    // Optimistically render user message in UI
+    // Optimistically render user message in UI with a stable clientId
+    const clientId = nextAiClientId();
     const tempUserMsg = {
       _id: `temp-${Date.now()}`,
+      clientId,
       role: "user",
       content: text.trim(),
       createdAt: new Date().toISOString(),
@@ -49,15 +57,22 @@ export const useAiStore = create((set, get) => ({
       });
       const { userMessage, assistantMessage } = res.data;
 
-      // Replace optimistic user message with server-persisted messages
-      const filtered = get().aiMessages.filter((m) => m._id !== tempUserMsg._id);
+      // Replace optimistic user message with server-persisted messages, preserving clientId
+      const persistedUserMessage = userMessage
+        ? { ...userMessage, clientId }
+        : userMessage;
+      const filtered = get().aiMessages.filter(
+        (m) => m.clientId !== clientId && m._id !== tempUserMsg._id
+      );
       set({
-        aiMessages: [...filtered, userMessage, assistantMessage],
+        aiMessages: [...filtered, persistedUserMessage, assistantMessage],
       });
       return assistantMessage;
     } catch (error) {
       // Revert optimistic message so draft preservation works cleanly in composer
-      const reverted = get().aiMessages.filter((m) => m._id !== tempUserMsg._id);
+      const reverted = get().aiMessages.filter(
+        (m) => m.clientId !== clientId && m._id !== tempUserMsg._id
+      );
       set({ aiMessages: reverted });
 
       const errorMsg =

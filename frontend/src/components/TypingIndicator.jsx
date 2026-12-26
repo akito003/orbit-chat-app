@@ -5,7 +5,7 @@ const avatarFallback = (user) =>
 
 const TypingIndicator = ({ show, variant = "friend", user }) => {
   const isAi = variant === "ai";
-  const dotColor = isAi ? "bg-violet-400" : "bg-indigo-400";
+  const dotColor = isAi ? "bg-corona" : "bg-violet";
 
   return (
     <div
@@ -19,32 +19,32 @@ const TypingIndicator = ({ show, variant = "friend", user }) => {
         <div className="flex items-center gap-2.5 mb-3">
           <div className="shrink-0">
             {isAi ? (
-              <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-violet-600 via-indigo-600 to-fuchsia-500 flex items-center justify-center shadow-sm">
+              <div className="w-7 h-7 rounded-full eclipse-ring flex items-center justify-center shadow-sm">
                 <Sparkles className="w-3.5 h-3.5 text-white" aria-hidden="true" />
               </div>
             ) : user?.profilePic ? (
               <img
                 src={user.profilePic}
                 alt={user.fullName}
-                className="w-7 h-7 rounded-full object-cover border border-zinc-800"
+                className="w-7 h-7 rounded-full object-cover border border-rim"
               />
             ) : (
-              <div className="w-7 h-7 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/20 flex items-center justify-center font-bold text-xs">
+              <div className="w-7 h-7 rounded-full bg-violet/15 text-violet-300 border border-violet/25 flex items-center justify-center font-bold text-xs">
                 {avatarFallback(user)}
               </div>
             )}
           </div>
 
           <div
-            className={`px-4 py-2.5 rounded-2xl bg-zinc-800/80 border text-xs text-zinc-400 flex items-center gap-2 ${
-              isAi ? "border-violet-500/20" : "border-zinc-700/40"
+            className={`px-4 py-2.5 rounded-2xl bg-surface/95 border text-xs text-muted flex items-center gap-2 ${
+              isAi ? "border-violet/35" : "border-rim"
             }`}
           >
             <span className={`typing-dot w-1.5 h-1.5 rounded-full ${dotColor}`} />
             <span className={`typing-dot w-1.5 h-1.5 rounded-full ${dotColor}`} />
             <span className={`typing-dot w-1.5 h-1.5 rounded-full ${dotColor}`} />
             {isAi && (
-              <span className="ml-1 text-zinc-400 text-xs">
+              <span className="ml-1 text-muted text-xs">
                 Tuesday is typing...
               </span>
             )}

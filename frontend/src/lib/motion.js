@@ -94,6 +94,8 @@ export function cancelAnimation(handle) {
 
 /**
  * Fade-and-rise entrance animation using compositor-friendly opacity + translateY.
+ * Supports both `delay` and `start` (matching staggerList ergonomics).
+ * Pre-applies the initial hidden frame synchronously to avoid a flash before animating.
  * Jumps directly to the final visible state when reduced motion is preferred.
  */
 export function fadeAndRise(
@@ -102,6 +104,7 @@ export function fadeAndRise(
     distance = 16,
     duration = 420,
     delay = 0,
+    start = 0,
     ease = "outQuart",
     reducedMotion,
     _animate = animate,
@@ -117,11 +120,18 @@ export function fadeAndRise(
     return createNoopHandle();
   }
 
+  settleFinalState(targets, {
+    opacity: "0",
+    transform: `translateY(${distance}px)`,
+  });
+
+  const effectiveDelay = delay + start;
+
   const animation = _animate(targets, {
     opacity: [0, 1],
     translateY: [distance, 0],
     duration,
-    delay,
+    delay: effectiveDelay,
     ease,
   });
 
@@ -130,6 +140,7 @@ export function fadeAndRise(
 
 /**
  * Staggered fade-and-rise animation for sibling lists.
+ * Pre-applies the initial hidden frame synchronously to avoid a flash before animating.
  * Jumps directly to the final visible state when reduced motion is preferred.
  */
 export function staggerList(
@@ -154,6 +165,11 @@ export function staggerList(
     settleFinalState(targets, { opacity: "1", transform: "translateY(0px)" });
     return createNoopHandle();
   }
+
+  settleFinalState(targets, {
+    opacity: "0",
+    transform: `translateY(${distance}px)`,
+  });
 
   const animation = _animate(targets, {
     opacity: [0, 1],

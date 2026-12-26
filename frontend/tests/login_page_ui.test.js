@@ -192,11 +192,11 @@ async function runTests() {
     );
 
     assert(
-      loginSrc.includes("prefersReducedMotion()") &&
+      loginSrc.includes("usePrefersReducedMotion()") &&
         loginSrc.includes("staggerList") &&
         loginSrc.includes("triggerErrorShake") &&
         loginSrc.includes("shakeAnimRef.current?.cancel?.()") &&
-        panelSrc.includes("prefersReducedMotion()") &&
+        panelSrc.includes("usePrefersReducedMotion()") &&
         panelSrc.includes("createMotionPath") &&
         panelSrc.includes("ORBIT_ELLIPSE_PATH") &&
         panelSrc.includes("orbitPathRef") &&

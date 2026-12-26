@@ -73,53 +73,53 @@ const ChatHeader = () => {
   );
 
   return (
-    <div className="p-3.5 border-b border-zinc-800/80 bg-zinc-950/40 backdrop-blur-sm">
+    <div className="p-3.5 border-b border-rim bg-void/40">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
           {/* Avatar */}
           <div className="relative shrink-0">
             {isAi ? (
-              <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-violet-600 via-indigo-600 to-fuchsia-500 flex items-center justify-center shadow-md shadow-violet-600/25">
+              <div className="w-10 h-10 rounded-full eclipse-ring flex items-center justify-center shadow-md">
                 <Sparkles className="w-5 h-5 text-white" />
               </div>
             ) : selectedUser.profilePic ? (
               <img
                 src={selectedUser.profilePic}
                 alt={selectedUser.fullName}
-                className="w-10 h-10 object-cover rounded-full border border-zinc-800"
+                className="w-10 h-10 object-cover rounded-full border border-rim"
               />
             ) : (
-              <div className="w-10 h-10 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/20 flex items-center justify-center font-bold text-sm">
+              <div className="w-10 h-10 rounded-full bg-violet/15 text-violet-300 border border-violet/30 flex items-center justify-center font-bold text-sm">
                 {selectedUser.fullName?.charAt(0)?.toUpperCase() || "U"}
               </div>
             )}
             {!isAi && isFriend && isOnline && (
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-zinc-950" />
+              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-success rounded-full ring-2 ring-void" />
             )}
             {isAi && (
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-fuchsia-400 rounded-full ring-2 ring-zinc-950" />
+              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-corona rounded-full ring-2 ring-void" />
             )}
           </div>
 
           {/* User info */}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h3 className="font-semibold text-zinc-100 text-sm leading-tight truncate">
+              <h3 className="font-semibold text-text text-sm leading-tight truncate">
                 {selectedUser.fullName}
               </h3>
               {isAi && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-violet/20 text-violet-300 border border-violet/35">
                   AI
                 </span>
               )}
             </div>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-muted">
               {isAi ? (
-                <span className="text-zinc-500">Active</span>
+                <span className="text-muted">Active</span>
               ) : !isFriend ? (
-                <span className="text-zinc-500">Not connected · History only</span>
+                <span className="text-muted">Not connected · History only</span>
               ) : isOnline ? (
-                <span className="text-emerald-400 font-medium">Online</span>
+                <span className="text-success font-medium">Online</span>
               ) : (
                 "Offline"
               )}
@@ -133,7 +133,7 @@ const ChatHeader = () => {
             <button
               type="button"
               onClick={handleClearAi}
-              className="p-2 text-zinc-400 hover:text-rose-400 hover:bg-zinc-800/60 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+              className="p-2 text-muted hover:text-danger hover:bg-danger/10 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
               title="Clear chat"
             >
               <RotateCcw className="w-4 h-4" />
@@ -145,7 +145,7 @@ const ChatHeader = () => {
                 type="button"
                 disabled={!canVoiceCall}
                 onClick={() => startVoiceCall(selectedUser)}
-                className="p-2 text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/60 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-zinc-400 disabled:hover:bg-transparent"
+                className="p-2 text-muted hover:text-violet-300 hover:bg-surface rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-muted disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
                 title={
                   !isOnline
                     ? "User is offline"
@@ -161,7 +161,7 @@ const ChatHeader = () => {
                 type="button"
                 disabled={!canVoiceCall}
                 onClick={() => startVideoCall(selectedUser)}
-                className="p-2 text-zinc-400 hover:text-indigo-400 hover:bg-zinc-800/60 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-zinc-400 disabled:hover:bg-transparent"
+                className="p-2 text-muted hover:text-violet-300 hover:bg-surface rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-muted disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
                 title={
                   !isOnline
                     ? "User is offline"
@@ -176,7 +176,7 @@ const ChatHeader = () => {
               <button
                 type="button"
                 onClick={() => setIsUnfriendModalOpen(true)}
-                className="p-2 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
+                className="p-2 text-muted hover:text-danger hover:bg-danger/10 rounded-lg transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
                 title="Remove friend"
                 aria-label="Remove friend"
               >
@@ -190,10 +190,10 @@ const ChatHeader = () => {
               onClick={() =>
                 respondToFriendRequest(incomingReq.requestId || incomingReq._id, "accept")
               }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-success hover:bg-success/90 text-void text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Check className="w-3.5 h-3.5" />
               )}
@@ -204,10 +204,10 @@ const ChatHeader = () => {
               type="button"
               disabled={isBusy}
               onClick={() => cancelFriendRequest(selectedUser._id)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-violet/15 border border-rim text-text text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
               title="Cancel outgoing request"
             >
-              <Clock className="w-3.5 h-3.5" />
+              <Clock className="w-3.5 h-3.5 text-muted" />
               <span>Request Sent</span>
             </button>
           ) : (
@@ -215,10 +215,10 @@ const ChatHeader = () => {
               type="button"
               disabled={isBusy}
               onClick={() => sendFriendRequest(selectedUser._id)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet/15 hover:bg-violet/25 border border-violet/35 text-violet-300 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
                 <UserPlus className="w-3.5 h-3.5" />
               )}
@@ -229,7 +229,7 @@ const ChatHeader = () => {
           <button
             type="button"
             onClick={() => setSelectedUser(null)}
-            className="p-2 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 rounded-lg transition-colors ml-1 cursor-pointer"
+            className="p-2 text-muted hover:text-text hover:bg-surface rounded-lg transition-colors ml-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
             title="Close chat"
             aria-label="Close chat"
           >
@@ -245,29 +245,29 @@ const ChatHeader = () => {
         labelledBy="unfriend-dialog-title"
         maxWidthClass="max-w-sm"
       >
-        <div className="bg-zinc-900 border border-zinc-800/90 rounded-2xl p-5 shadow-2xl space-y-4">
+        <div className="bg-surface border border-rim rounded-2xl p-5 shadow-2xl space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <h1 id="unfriend-dialog-title" className="text-sm font-semibold text-zinc-100">
+            <h1 id="unfriend-dialog-title" className="text-sm font-semibold text-text">
               Remove Friend
             </h1>
             <button
               type="button"
               onClick={() => setIsUnfriendModalOpen(false)}
-              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer"
+              className="p-1 rounded-lg text-muted hover:text-text hover:bg-void/60 transition-colors cursor-pointer"
               aria-label="Close confirmation"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            Remove <span className="text-zinc-200 font-medium">{selectedUser?.fullName}</span> from your friends? Existing message history stays readable, and you can reconnect anytime to resume messaging.
+          <p className="text-xs text-muted leading-relaxed">
+            Remove <span className="text-text font-medium">{selectedUser?.fullName}</span> from your friends? Existing message history stays readable, and you can reconnect anytime to resume messaging.
           </p>
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               autoFocus
               onClick={() => setIsUnfriendModalOpen(false)}
-              className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-void/70 hover:bg-void border border-rim text-xs font-medium text-text transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -275,9 +275,9 @@ const ChatHeader = () => {
               type="button"
               disabled={isBusy}
               onClick={handleConfirmUnfriend}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white transition-colors disabled:opacity-50 cursor-pointer inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg bg-danger hover:bg-danger/90 text-xs font-medium text-void transition-colors disabled:opacity-50 cursor-pointer inline-flex items-center gap-1.5"
             >
-              {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />}
               <span>Remove Friend</span>
             </button>
           </div>

@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { animate } from "animejs";
 import { useChatStore } from "../store/useChatStore.js";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useAiStore } from "../store/useAiStore.js";
@@ -9,12 +16,18 @@ import MessageBubble from "./MessageBubble.jsx";
 import TypingIndicator from "./TypingIndicator.jsx";
 import { MessageSkeleton } from "./SkeletonLoader.jsx";
 import { formatDate } from "../lib/utils.js";
-import { prefersReducedMotion } from "../lib/motion.js";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
+import {
+  SCROLL_STICKY_THRESHOLD_PX,
+  collectAnimatedMessageKeys,
+  getMessageStableKey,
+  isNearBottom,
+} from "../lib/chatScroll.js";
 import {
   coordinateInitialPositionAndVisibility,
   createSeenVisibilityController,
 } from "../lib/seenVisibilityController.js";
-import { MessageSquareDashed } from "lucide-react";
+import { ArrowDown, MessageSquareDashed } from "lucide-react";
 
 const ChatContainer = () => {
   const {
@@ -37,6 +50,13 @@ const ChatContainer = () => {
 
   const { authUser } = useAuthStore();
   const { friends } = useFriendStore();
+  const reducedMotion = usePrefersReducedMotion();
+
+  const [newMessagesConvId, setNewMessagesConvId] = useState(null);
+  const hasNewMessages = Boolean(
+    selectedUser?._id && newMessagesConvId === selectedUser._id
+  );
+
   const messageEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const visibilityControllerRef = useRef(null);
@@ -44,6 +64,11 @@ const ChatContainer = () => {
   const pendingPrependRestoreRef = useRef(null);
   const latestLastIdRef = useRef(null);
   const shouldStickToBottomRef = useRef(true);
+  const animatedSeededConvRef = useRef(null);
+  const seenMessageKeysRef = useRef(new Set());
+  const prevFirstKeyRef = useRef(null);
+  const prevLastKeyRef = useRef(null);
+  const messageAnimsRef = useRef([]);
   const prevScrollMetaRef = useRef({
     conversationId: null,
     lastId: null,
@@ -52,7 +77,9 @@ const ChatContainer = () => {
   });
 
   const isAi = selectedUser?.isAi;
-  const isFriend = !isAi && Boolean(selectedUser?._id && friends.some((f) => f._id === selectedUser._id));
+  const isFriend =
+    !isAi &&
+    Boolean(selectedUser?._id && friends.some((f) => f._id === selectedUser._id));
   const activeMessages = isAi ? aiMessages : messages;
   const isLoading = isAi ? isAiHistoryLoading : isMessagesLoading;
   const isRecipientTyping =
@@ -62,13 +89,27 @@ const ChatContainer = () => {
     visibilityControllerRef.current?.registerElement(messageId, element);
   }, []);
 
+  const scrollToBottom = useCallback(() => {
+    const container = scrollContainerRef.current;
+    const behavior = reducedMotion ? "auto" : "smooth";
+    if (container && typeof container.scrollTo === "function") {
+      container.scrollTo({ top: container.scrollHeight, behavior });
+    } else {
+      messageEndRef.current?.scrollIntoView({ behavior });
+    }
+    shouldStickToBottomRef.current = true;
+    setNewMessagesConvId(null);
+  }, [reducedMotion]);
+
   const handleScroll = useCallback(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
 
-    const distanceFromBottom =
-      container.scrollHeight - container.scrollTop - container.clientHeight;
-    shouldStickToBottomRef.current = distanceFromBottom <= 96;
+    const nearBottom = isNearBottom(container, SCROLL_STICKY_THRESHOLD_PX);
+    shouldStickToBottomRef.current = nearBottom;
+    if (nearBottom) {
+      setNewMessagesConvId(null);
+    }
 
     if (
       isAi ||
@@ -214,38 +255,110 @@ const ChatContainer = () => {
     } else if (selectedUser?._id) {
       getMessages(selectedUser._id);
     }
-  }, [
-    selectedUser?._id,
-    selectedUser?.isAi,
-    getMessages,
-    fetchAiHistory,
-  ]);
+  }, [selectedUser?._id, selectedUser?.isAi, getMessages, fetchAiHistory]);
 
+  // Restore scroll height after older-history prepend & run one-time entrance animation on newly appended messages
   useLayoutEffect(() => {
     const lastMsg =
       activeMessages && activeMessages.length > 0
         ? activeMessages[activeMessages.length - 1]
         : null;
     latestLastIdRef.current =
-      lastMsg?._id || (activeMessages?.length ? String(activeMessages.length) : null);
+      lastMsg?._id ||
+      (activeMessages?.length ? String(activeMessages.length) : null);
 
     const container = scrollContainerRef.current;
     const pending = pendingPrependRestoreRef.current;
-    if (!container || !pending) return;
+    let didPrependRestore = false;
+    if (container && pending) {
+      if (!selectedUser?._id || pending.conversationId !== selectedUser._id) {
+        pendingPrependRestoreRef.current = null;
+      } else if (!isLoadingOlderMessages) {
+        const heightDelta = container.scrollHeight - pending.scrollHeight;
+        if (heightDelta > 0) {
+          container.scrollTop = pending.scrollTop + heightDelta;
+        }
+        pendingPrependRestoreRef.current = null;
+        didPrependRestore = true;
+      }
+    }
 
-    if (!selectedUser?._id || pending.conversationId !== selectedUser._id) {
-      pendingPrependRestoreRef.current = null;
+    if (isLoading || !selectedUser?._id) {
+      animatedSeededConvRef.current = null;
+      prevFirstKeyRef.current = null;
+      prevLastKeyRef.current = null;
       return;
     }
 
-    if (!isLoadingOlderMessages) {
-      const heightDelta = container.scrollHeight - pending.scrollHeight;
-      if (heightDelta > 0) {
-        container.scrollTop = pending.scrollTop + heightDelta;
-      }
-      pendingPrependRestoreRef.current = null;
+    const convId = selectedUser._id;
+    const firstKey =
+      activeMessages.length > 0 ? getMessageStableKey(activeMessages[0], 0) : null;
+    const lastKey =
+      activeMessages.length > 0
+        ? getMessageStableKey(
+            activeMessages[activeMessages.length - 1],
+            activeMessages.length - 1
+          )
+        : null;
+
+    if (animatedSeededConvRef.current !== convId) {
+      animatedSeededConvRef.current = convId;
+      seenMessageKeysRef.current = new Set();
+      prevFirstKeyRef.current = firstKey;
+      prevLastKeyRef.current = lastKey;
+      collectAnimatedMessageKeys(activeMessages, seenMessageKeysRef.current, {
+        isInitialLoad: true,
+      });
+      return;
     }
-  }, [activeMessages, selectedUser?._id, isLoadingOlderMessages]);
+
+    const isPrepend =
+      didPrependRestore ||
+      Boolean(pendingPrependRestoreRef.current) ||
+      (firstKey !== null &&
+        prevFirstKeyRef.current !== null &&
+        firstKey !== prevFirstKeyRef.current &&
+        lastKey === prevLastKeyRef.current);
+
+    const newlyAnimated = collectAnimatedMessageKeys(
+      activeMessages,
+      seenMessageKeysRef.current,
+      { isInitialLoad: false, isPrepend }
+    );
+    prevFirstKeyRef.current = firstKey;
+    prevLastKeyRef.current = lastKey;
+
+    if (reducedMotion || !container || newlyAnimated.size === 0) return;
+
+    const nodes = container.querySelectorAll("[data-message-key]");
+    for (const node of nodes) {
+      const key = node.getAttribute("data-message-key");
+      if (!key || !newlyAnimated.has(key)) continue;
+      node.style.opacity = "0";
+      node.style.transform = "translate3d(0, 8px, 0)";
+      const anim = animate(node, {
+        opacity: [0, 1],
+        translateY: [8, 0],
+        duration: 240,
+        ease: "outQuart",
+        onComplete: () => {
+          node.style.opacity = "";
+          node.style.transform = "";
+        },
+      });
+      messageAnimsRef.current.push(anim);
+    }
+  }, [activeMessages, selectedUser?._id, isLoading, isLoadingOlderMessages, reducedMotion]);
+
+  useEffect(() => {
+    const anims = messageAnimsRef.current;
+    return () => {
+      for (const anim of anims) {
+        anim?.cancel?.();
+      }
+      anims.length = 0;
+    };
+  }, []);
 
   useEffect(() => {
     if (isLoading || !selectedUser?._id) return;
@@ -253,44 +366,55 @@ const ChatContainer = () => {
       return;
     }
 
+    const convId = selectedUser._id;
     const lastMsg =
       activeMessages && activeMessages.length > 0
         ? activeMessages[activeMessages.length - 1]
         : null;
-    const lastId = lastMsg?._id || (activeMessages?.length ? String(activeMessages.length) : null);
+    const lastId = lastMsg
+      ? getMessageStableKey(lastMsg, activeMessages.length - 1)
+      : null;
     const prev = prevScrollMetaRef.current;
 
-    const isSameConv = prev.conversationId === selectedUser._id;
-    const appendedAtBottom = isSameConv && lastId !== null && lastId !== prev.lastId;
+    const isSameConv = prev.conversationId === convId;
+    const appendedAtBottom =
+      isSameConv && lastId !== null && lastId !== prev.lastId;
     const lastMessageIsOwn = isAi
       ? lastMsg?.role === "user"
       : Boolean(lastMsg?.senderId && lastMsg.senderId === authUser?._id);
     const typingStarted =
       isSameConv &&
-      ((isAiLoading && !prev.isAiLoading) || (isRecipientTyping && !prev.isRecipientTyping));
+      ((isAiLoading && !prev.isAiLoading) ||
+        (isRecipientTyping && !prev.isRecipientTyping));
 
     prevScrollMetaRef.current = {
-      conversationId: selectedUser._id,
+      conversationId: convId,
       lastId,
       isAiLoading,
       isRecipientTyping,
     };
 
     const shouldScrollForAppend =
-      appendedAtBottom &&
-      (lastMessageIsOwn || shouldStickToBottomRef.current);
+      appendedAtBottom && (lastMessageIsOwn || shouldStickToBottomRef.current);
     const shouldScrollForTyping =
       typingStarted && shouldStickToBottomRef.current;
 
     if (shouldScrollForAppend || shouldScrollForTyping) {
       const container = scrollContainerRef.current;
-      const behavior = prefersReducedMotion() ? "auto" : "smooth";
+      const behavior = reducedMotion ? "auto" : "smooth";
       if (container && typeof container.scrollTo === "function") {
         container.scrollTo({ top: container.scrollHeight, behavior });
       } else {
         messageEndRef.current?.scrollIntoView({ behavior });
       }
       shouldStickToBottomRef.current = true;
+      const raf = requestAnimationFrame(() => setNewMessagesConvId(null));
+      return () => cancelAnimationFrame(raf);
+    }
+
+    if (appendedAtBottom && !lastMessageIsOwn) {
+      const raf = requestAnimationFrame(() => setNewMessagesConvId(convId));
+      return () => cancelAnimationFrame(raf);
     }
   }, [
     activeMessages,
@@ -299,12 +423,13 @@ const ChatContainer = () => {
     isAiLoading,
     isRecipientTyping,
     isLoading,
+    reducedMotion,
     selectedUser?._id,
   ]);
 
   if (isLoading) {
     return (
-      <div className="flex-1 flex flex-col overflow-auto bg-zinc-950/20">
+      <div className="flex-1 flex flex-col overflow-auto bg-void/30">
         <ChatHeader />
         <MessageSkeleton />
         <MessageInput />
@@ -316,29 +441,29 @@ const ChatContainer = () => {
   let lastDate = null;
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-zinc-950/20">
+    <div className="relative flex-1 flex flex-col overflow-hidden bg-void/30">
       <ChatHeader />
 
       <div
         ref={scrollContainerRef}
         data-chat-scroll
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-thin scrollbar-thumb-zinc-800"
+        className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-thin scrollbar-thumb-rim"
       >
         {!isAi && isLoadingOlderMessages && (
           <div className="flex justify-center py-2">
-            <span className="text-xs text-zinc-500">Loading older messages...</span>
+            <span className="text-xs font-mono text-muted">
+              Loading older messages...
+            </span>
           </div>
         )}
         {activeMessages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center p-8 text-zinc-500">
-            <div className="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3">
-              <MessageSquareDashed className="w-6 h-6 text-zinc-400" />
+          <div className="h-full flex flex-col items-center justify-center text-center p-8 text-muted">
+            <div className="w-12 h-12 rounded-2xl bg-surface border border-rim flex items-center justify-center mb-3">
+              <MessageSquareDashed className="w-6 h-6 text-muted" aria-hidden="true" />
             </div>
-            <p className="text-sm font-medium text-zinc-300">
-              No messages yet
-            </p>
-            <p className="text-xs text-zinc-500 mt-1 max-w-xs">
+            <p className="text-sm font-medium text-text">No messages yet</p>
+            <p className="text-xs text-muted mt-1 max-w-xs">
               {isAi
                 ? "Send a message to start the conversation."
                 : isFriend
@@ -348,6 +473,7 @@ const ChatContainer = () => {
           </div>
         ) : (
           activeMessages.map((message, idx) => {
+            const stableKey = getMessageStableKey(message, idx);
             const isOwn = isAi
               ? message.role === "user"
               : message.senderId === authUser._id;
@@ -358,25 +484,26 @@ const ChatContainer = () => {
             }
 
             return (
-              <React.Fragment key={message._id || idx}>
+              <React.Fragment key={stableKey || idx}>
                 {showDateHeader && (
                   <div className="flex justify-center my-4">
-                    <span className="px-3 py-1 rounded-full bg-zinc-900/80 border border-zinc-800 text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+                    <span className="px-3 py-1 rounded-full bg-surface/90 border border-rim text-[11px] font-mono font-medium text-muted uppercase tracking-wider">
                       {messageDate}
                     </span>
                   </div>
                 )}
-                <MessageBubble
-                  message={message}
-                  isOwn={isOwn}
-                  selectedUser={selectedUser}
-                  animateOnMount={idx === activeMessages.length - 1}
-                  onRegisterVisibility={
-                    !isAi && !isOwn && message.type !== "call"
-                      ? registerMessageVisibility
-                      : undefined
-                  }
-                />
+                <div data-message-key={stableKey || undefined}>
+                  <MessageBubble
+                    message={message}
+                    isOwn={isOwn}
+                    selectedUser={selectedUser}
+                    onRegisterVisibility={
+                      !isAi && !isOwn && message.type !== "call"
+                        ? registerMessageVisibility
+                        : undefined
+                    }
+                  />
+                </div>
               </React.Fragment>
             );
           })
@@ -395,6 +522,18 @@ const ChatContainer = () => {
 
         <div ref={messageEndRef} />
       </div>
+
+      {hasNewMessages && (
+        <button
+          type="button"
+          onClick={scrollToBottom}
+          data-new-messages-chip
+          className="motion-enter-rise absolute bottom-20 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 rounded-full bg-violet-button hover:bg-violet text-white px-3.5 py-1.5 text-xs font-medium shadow-hard border border-violet/40 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet transition-colors"
+        >
+          <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>New messages</span>
+        </button>
+      )}
 
       <MessageInput />
     </div>

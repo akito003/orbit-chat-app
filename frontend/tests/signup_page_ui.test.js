@@ -277,9 +277,9 @@ async function runTests() {
   assert(
     signUpSrc.includes("fadeAndRise") &&
       signUpSrc.includes("staggerList") &&
-      signUpSrc.includes("prefersReducedMotion()") &&
+      signUpSrc.includes("usePrefersReducedMotion()") &&
       signUpSrc.includes("triggerErrorShake") &&
-      meterSrc.includes("prefersReducedMotion()") &&
+      meterSrc.includes("usePrefersReducedMotion()") &&
       meterSrc.includes("anim?.cancel?.()") &&
       shellSrc.includes("min-h-dvh"),
     "Motion helpers and strength-meter animation respect prefers-reduced-motion with cleanup"

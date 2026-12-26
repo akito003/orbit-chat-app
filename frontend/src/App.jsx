@@ -15,7 +15,7 @@ import HomePage from "./pages/HomePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
-import { Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Info, Loader2 } from "lucide-react";
 
 function App() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
@@ -115,14 +115,14 @@ function App() {
   return (
     <>
       {isBooting ? (
-        <div className="flex flex-col items-center justify-center h-screen bg-zinc-950 text-zinc-400 gap-3">
-          <Loader2 className="w-9 h-9 text-indigo-500 animate-spin" />
-          <p className="text-xs font-mono tracking-wider uppercase text-zinc-500">
+        <div className="flex flex-col items-center justify-center h-dvh bg-void text-muted gap-3">
+          <Loader2 className="w-9 h-9 text-violet animate-spin motion-reduce:animate-none" />
+          <p className="text-xs font-mono tracking-wider uppercase text-muted">
             Connecting to {APP_NAME}...
           </p>
         </div>
       ) : (
-        <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+        <div className="min-h-dvh bg-void text-text flex flex-col antialiased selection:bg-violet/30 selection:text-text">
           <Navbar />
 
           <main className="flex-1 flex flex-col">
@@ -157,9 +157,26 @@ function App() {
             position="top-center"
             toastOptions={{
               style: {
-                background: "#18181b",
-                color: "#f4f4f5",
-                border: "1px solid #27272a",
+                background: "var(--color-surface)",
+                color: "var(--color-text)",
+                border: "1px solid var(--color-rim)",
+              },
+              blank: {
+                icon: <Info className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />,
+              },
+              success: {
+                icon: <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />,
+                iconTheme: {
+                  primary: "var(--color-success)",
+                  secondary: "var(--color-void)",
+                },
+              },
+              error: {
+                icon: <AlertCircle className="w-4 h-4 text-danger shrink-0" aria-hidden="true" />,
+                iconTheme: {
+                  primary: "var(--color-danger)",
+                  secondary: "var(--color-text)",
+                },
               },
             }}
           />
@@ -174,7 +191,7 @@ function App() {
         aria-hidden={!showRemoteVideo}
         className={
           showRemoteVideo
-            ? "fixed inset-0 z-40 w-full h-full object-cover bg-zinc-950"
+            ? "fixed inset-0 z-40 w-full h-full object-cover bg-void"
             : "hidden"
         }
       />

@@ -4,9 +4,9 @@ import { useSignUp, useSignIn } from "@clerk/react/legacy";
 import { animate } from "animejs";
 import {
   fadeAndRise,
-  prefersReducedMotion,
   staggerList,
 } from "../lib/motion.js";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
 import { useIsomorphicLayoutEffect } from "../lib/useIsomorphicLayoutEffect.js";
 import { APP_NAME } from "../lib/brand.js";
 import {
@@ -45,12 +45,12 @@ const SignUpPage = () => {
   const { isLoaded: isSignUpLoaded, signUp, setActive } = useSignUp();
   const { isLoaded: isSignInLoaded, signIn } = useSignIn();
   const navigate = useNavigate();
+  const reducedMotion = usePrefersReducedMotion();
 
-  // Staggered entrance for fields / gentle transition into verification step
+  // Staggered entrance for fields / single fade-and-rise for verification step (no double-animation)
   useIsomorphicLayoutEffect(() => {
     const cleanups = [];
     const card = formCardRef.current;
-    const reduced = prefersReducedMotion();
     if (card) {
       if (pendingVerification && stepRef.current) {
         cleanups.push(
@@ -58,7 +58,7 @@ const SignUpPage = () => {
             distance: 12,
             duration: 360,
             delay: 20,
-            reducedMotion: reduced,
+            reducedMotion,
           })
         );
       } else {
@@ -70,7 +70,7 @@ const SignUpPage = () => {
               duration: 380,
               step: 55,
               start: 50,
-              reducedMotion: reduced,
+              reducedMotion,
             })
           );
         }
@@ -81,11 +81,11 @@ const SignUpPage = () => {
       for (const h of cleanups) h?.cancel?.();
       shakeAnimRef.current?.cancel?.();
     };
-  }, [pendingVerification]);
+  }, [pendingVerification, reducedMotion]);
 
   const triggerErrorShake = () => {
     const el = formCardRef.current;
-    if (!el || prefersReducedMotion()) return;
+    if (!el || reducedMotion) return;
     shakeAnimRef.current?.cancel?.();
     shakeAnimRef.current = animate(el, {
       translateX: [0, -8, 8, -5, 5, 0],
@@ -298,7 +298,7 @@ const SignUpPage = () => {
     >
       <div ref={stepRef} className="space-y-6">
         {/* Form header */}
-        <div className="space-y-1.5" data-form-stagger>
+        <div className="space-y-1.5" {...(!pendingVerification ? { "data-form-stagger": "" } : {})}>
           <div className="inline-flex items-center gap-1.5 rounded-full border border-violet/40 bg-violet/15 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text mb-1">
             {pendingVerification ? (
               <>
@@ -345,6 +345,7 @@ const SignUpPage = () => {
             resendLabel="Resend code"
             onBack={handleChangeEmail}
             backLabel="Change email"
+            staggerItems={false}
           />
         ) : (
           <>
@@ -501,7 +502,10 @@ const SignUpPage = () => {
         )}
 
         {/* 7. Link to sign in */}
-        <div data-form-stagger className="pt-1 text-center">
+        <div
+          className="pt-1 text-center"
+          {...(!pendingVerification ? { "data-form-stagger": "" } : {})}
+        >
           <p className="text-xs text-muted">
             Already on {APP_NAME}?{" "}
             <Link
