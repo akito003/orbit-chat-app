@@ -43,6 +43,59 @@
   background-image: var(--eclipse-gradient);
 }
 
+/* Avatar presence rings (pure CSS, compositor-only rotation, stops under reduced motion) */
+.orbit-ring-online,
+.orbit-ring-offline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  padding: 2px;
+}
+
+.orbit-ring-online {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.orbit-ring-online::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    var(--color-crimson),
+    var(--color-violet-button),
+    var(--color-corona),
+    var(--color-crimson)
+  );
+  animation: orbit-ring-spin 6s linear infinite;
+  z-index: -1;
+}
+
+.orbit-ring-online > * {
+  position: relative;
+  z-index: 1;
+}
+
+.orbit-ring-offline {
+  background: rgba(149, 141, 168, 0.28);
+}
+
+@keyframes orbit-ring-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ring-online::before {
+    animation: none;
+  }
+}
+
 :root {
   --color-primary: var(--color-violet-button);
   --color-primary-dark: #6d28d9;

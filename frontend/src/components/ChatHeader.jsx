@@ -6,6 +6,7 @@ import { useFriendStore } from "../store/useFriendStore.js";
 import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
 import ModalDialog from "./ModalDialog.jsx";
 import {
+  ArrowLeft,
   Check,
   Clock,
   Loader2,
@@ -75,7 +76,18 @@ const ChatHeader = () => {
   return (
     <div className="p-3.5 border-b border-rim bg-void/40">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          {/* Mobile back arrow */}
+          <button
+            type="button"
+            onClick={() => setSelectedUser(null)}
+            aria-label="Back to chats"
+            title="Back to chats"
+            className="md:hidden min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-xl text-muted hover:text-text hover:bg-surface transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+          >
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+          </button>
+
           {/* Avatar */}
           <div className="relative shrink-0">
             {isAi ? (

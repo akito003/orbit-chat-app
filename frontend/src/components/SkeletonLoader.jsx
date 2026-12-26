@@ -2,11 +2,11 @@ export const SidebarSkeleton = () => {
   const skeletonContacts = Array(7).fill(null);
 
   return (
-    <aside className="h-full w-20 lg:w-72 border-r border-rim flex flex-col">
+    <aside className="h-full w-full md:w-[280px] lg:w-[340px] border-r border-rim flex flex-col shrink-0">
       <div className="border-b border-rim w-full p-5">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded bg-surface animate-pulse motion-reduce:animate-none" />
-          <div className="hidden lg:block font-medium w-24 h-4 bg-surface rounded animate-pulse motion-reduce:animate-none" />
+          <div className="font-medium w-24 h-4 bg-surface rounded animate-pulse motion-reduce:animate-none" />
         </div>
       </div>
 
@@ -16,11 +16,11 @@ export const SidebarSkeleton = () => {
             key={idx}
             className="w-full p-3 flex items-center gap-3 animate-pulse motion-reduce:animate-none"
           >
-            <div className="relative mx-auto lg:mx-0">
-              <div className="w-12 h-12 rounded-full bg-surface" />
+            <div className="relative shrink-0">
+              <div className="w-10 h-10 rounded-full bg-surface" />
             </div>
 
-            <div className="hidden lg:block text-left min-w-0 flex-1">
+            <div className="text-left min-w-0 flex-1">
               <div className="h-4 w-32 bg-surface rounded mb-2" />
               <div className="h-3 w-16 bg-surface/60 rounded" />
             </div>

@@ -12,6 +12,7 @@ import Navbar from "./components/Navbar.jsx";
 import IncomingCallModal from "./components/IncomingCallModal.jsx";
 import CallScreen from "./components/CallScreen.jsx";
 import HomePage from "./pages/HomePage.jsx";
+import DiscoverPage from "./pages/DiscoverPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
@@ -130,6 +131,10 @@ function App() {
               <Route
                 path="/"
                 element={isSignedIn ? <HomePage /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/discover"
+                element={isSignedIn ? <DiscoverPage /> : <Navigate to="/login" />}
               />
               <Route
                 path="/signup"
