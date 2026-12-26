@@ -1,8 +1,140 @@
 @import "tailwindcss";
 
+@theme {
+  /* Orbit — Eclipse redesign palette */
+  --color-void: #07060b;
+  --color-surface: #100e18;
+  --color-violet: #8b5cf6;
+  --color-violet-button: #7c3aed;
+  --color-crimson: #ff2e54;
+  --color-corona: #ffb020;
+  --color-text: #f3f1f8;
+  --color-muted: #958da8;
+  --color-rim: rgba(255, 255, 255, 0.08);
+  --color-danger: #ef4444;
+  --color-success: #34d399;
+  --color-outgoing: #1d1536;
+
+  /* Self-hosted variable fonts (@fontsource-variable) */
+  --font-display: "Space Grotesk Variable", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Chat bubble radii */
+  --radius-bubble: 22px;
+  --radius-bubble-tight: 6px;
+
+  /* Eclipse gradient (live states & active rings only) */
+  --eclipse-gradient: linear-gradient(135deg, #ff2e54, #7c3aed, #ffb020);
+}
+
+@utility glass {
+  background-color: rgba(22, 18, 34, 0.72);
+  border: 1px solid var(--color-rim);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+@utility shadow-hard {
+  box-shadow: 3px 3px 0 0 var(--color-corona);
+}
+
+@utility eclipse-ring {
+  background-image: var(--eclipse-gradient);
+}
+
+/* Avatar presence rings (pure CSS, compositor-only rotation, stops under reduced motion) */
+.orbit-ring-online,
+.orbit-ring-offline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  padding: 2px;
+}
+
+.orbit-ring-online {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.orbit-ring-online::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    var(--color-crimson),
+    var(--color-violet-button),
+    var(--color-corona),
+    var(--color-crimson)
+  );
+  animation: orbit-ring-spin 6s linear infinite;
+  z-index: -1;
+}
+
+.orbit-ring-online > * {
+  position: relative;
+  z-index: 1;
+}
+
+.orbit-ring-offline {
+  background: rgba(149, 141, 168, 0.28);
+}
+
+@keyframes orbit-ring-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Chat canvas: incoming glass bubble highlight, unread rift line, and live call pill */
+.bubble-glass {
+  background-color: rgba(22, 18, 34, 0.72);
+  border: 1px solid var(--color-rim);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+.rift-line {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-crimson) 32%,
+    var(--color-corona) 68%,
+    transparent 100%
+  );
+  box-shadow: 0 0 10px rgba(255, 46, 84, 0.35);
+}
+
+.eclipse-pill-border {
+  position: relative;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    var(--eclipse-gradient) border-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ring-online::before {
+    animation: none;
+  }
+}
+
 :root {
-  --color-primary: #6366f1;
-  --color-primary-dark: #4f46e5;
+  --color-primary: var(--color-violet-button);
+  --color-primary-dark: #6d28d9;
+
+  /* Shared motion scale. Keep JS timing close to these values. */
+  --motion-duration-fast: 140ms;
+  --motion-duration-base: 220ms;
+  --motion-duration-exit: 180ms;
+  --motion-duration-slow: 320ms;
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --motion-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 * {
@@ -11,10 +143,10 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  background: #0f0f0f;
-  color: #f0f0f0;
+  background: var(--color-void);
+  color: var(--color-text);
 }
 
 /* Native modal dialog top-layer containment & backdrop */
@@ -25,6 +157,335 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(0, 0, 0, 0.7);
+  background-color: rgba(7, 6, 11, 0.72);
   backdrop-filter: blur(4px);
+}
+
+/* Indeterminate native <progress> spinner (reduced-motion & forced-colors aware) */
+@property --arc-start {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --arc-end {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --orbit-dash-animation {
+  syntax: "*";
+  inherits: false;
+  initial-value: , orbit-spinner-dash 2.4s ease-in-out infinite;
+}
+
+progress.orbit-spinner:indeterminate::-webkit-progress-bar {
+  display: none;
+  background: none;
+}
+progress.orbit-spinner:indeterminate::-webkit-progress-value {
+  display: none;
+  background: none;
+}
+progress.orbit-spinner:indeterminate::-moz-progress-bar {
+  display: none;
+  background: none;
+}
+
+progress.orbit-spinner:indeterminate {
+  --_from: calc(90deg + var(--arc-start, 0deg));
+  --_to: calc(90deg + var(--arc-end, 158deg));
+  --spinner-size: 20px;
+  --spinner-thickness: 2px;
+  --spinner-color: currentColor;
+  --spinner-track: rgba(255, 255, 255, 0.16);
+  --spinner-duration: 0.9s;
+  --_used-spinner-duration: var(--spinner-duration);
+
+  display: inline-block;
+  vertical-align: middle;
+  position: relative;
+  width: var(--spinner-size);
+  height: var(--spinner-size);
+  border-radius: 50%;
+  appearance: none;
+  background: conic-gradient(
+      from var(--_from),
+      var(--spinner-color) calc(var(--_to) - var(--_from)),
+      transparent 0
+    )
+    var(--spinner-track);
+
+  @supports (background-clip: border-area) {
+    background-clip: border-area;
+    border: var(--spinner-thickness) solid transparent;
+    background-origin: border-box;
+  }
+
+  @supports not (background-clip: border-area) {
+    --_clip-boundary: calc(100% - var(--spinner-thickness));
+    mask-image: radial-gradient(
+      farthest-side,
+      transparent var(--_clip-boundary),
+      black var(--_clip-boundary)
+    );
+    -webkit-mask-image: radial-gradient(
+      farthest-side,
+      transparent var(--_clip-boundary),
+      black var(--_clip-boundary)
+    );
+    border: 0;
+  }
+
+  @media (forced-colors: active) {
+    forced-color-adjust: none;
+    --spinner-color: CanvasText;
+    --spinner-track: Canvas;
+  }
+
+  animation:
+    orbit-spinner-spin var(--_used-spinner-duration) linear infinite
+    var(--orbit-dash-animation, );
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    --arc-start: 0deg;
+    --arc-end: 158deg;
+  }
+}
+
+@keyframes orbit-spinner-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes orbit-spinner-dash {
+  from {
+    --arc-start: 0deg;
+    --arc-end: 20deg;
+  }
+  50% {
+    --arc-start: 100deg;
+    --arc-end: 340deg;
+  }
+  to {
+    --arc-start: 360deg;
+    --arc-end: 380deg;
+  }
+}
+
+/* Shared UI motion primitives */
+.motion-enter-rise {
+  animation: orbit-enter-rise var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+.motion-message-enter {
+  animation: orbit-message-enter 280ms var(--motion-ease-out) backwards;
+}
+
+.motion-row-enter {
+  animation: orbit-fade-in var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+.motion-badge-enter {
+  animation: orbit-badge-in 240ms var(--motion-ease-spring) backwards;
+}
+
+.motion-panel-enter {
+  animation: orbit-panel-in var(--motion-duration-slow) var(--motion-ease-out) backwards;
+}
+
+.motion-page-enter {
+  animation: orbit-page-in var(--motion-duration-slow) var(--motion-ease-out) backwards;
+}
+
+.motion-overlay-enter {
+  animation: orbit-fade-in var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+.motion-float {
+  animation: orbit-float 3.2s ease-in-out infinite;
+}
+
+.motion-collapse {
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, 4px, 0);
+  pointer-events: none;
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-base) var(--motion-ease-out),
+    visibility 0s linear var(--motion-duration-base);
+}
+
+.motion-collapse[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-base) var(--motion-ease-out),
+    visibility 0s linear 0s;
+}
+
+.motion-collapse[data-open="false"] {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.motion-collapse__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.typing-dot {
+  animation: orbit-typing-dot 1s var(--motion-ease-out) infinite;
+}
+
+.typing-dot:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.typing-dot:nth-child(3) {
+  animation-delay: 240ms;
+}
+
+.motion-collapse[data-open="false"] .typing-dot {
+  animation-play-state: paused;
+}
+
+dialog[data-motion-state="open"]::backdrop {
+  animation: orbit-backdrop-in var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+dialog[data-motion-state="closing"]::backdrop {
+  animation: orbit-backdrop-out var(--motion-duration-exit) var(--motion-ease-in) both;
+}
+
+@keyframes orbit-enter-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes orbit-message-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes orbit-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes orbit-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes orbit-page-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes orbit-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0) scale(0.92);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.12);
+  }
+}
+
+@keyframes orbit-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes orbit-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Global fallback for imperative and Tailwind-provided motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
 }

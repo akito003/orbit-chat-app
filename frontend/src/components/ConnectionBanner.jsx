@@ -14,18 +14,18 @@ const ConnectionBanner = () => {
 
   const variantClasses =
     banner.variant === "reconnecting"
-      ? "bg-amber-500/10 border-amber-500/25 text-amber-300"
-      : "bg-rose-500/10 border-rose-500/25 text-rose-300";
+      ? "bg-corona/10 border-corona/30 text-corona"
+      : "bg-danger/10 border-danger/30 text-danger";
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`w-full border-b px-3 py-1.5 text-xs font-medium flex items-center justify-center gap-2 shrink-0 ${variantClasses}`}
+      className={`motion-enter-rise w-full border-b px-3 py-1.5 text-xs font-medium flex items-center justify-center gap-2 shrink-0 ${variantClasses}`}
     >
       {banner.variant === "offline" && <WifiOff className="w-3.5 h-3.5 shrink-0" />}
       {banner.variant === "reconnecting" && (
-        <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+        <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
       )}
       {banner.variant === "error" && <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
       <span>{banner.label}</span>

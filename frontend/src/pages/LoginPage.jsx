@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSignIn } from "@clerk/react/legacy";
+import { animate } from "animejs";
 import { axiosInstance } from "../lib/axios.js";
 import {
   handleSignInOutcome,
@@ -8,9 +9,14 @@ import {
   resendClientTrustCode,
   submitClientTrustCode,
 } from "../lib/clerkLoginFlow.js";
-import AuthImagePanel from "../components/AuthImagePanel.jsx";
+import { staggerList } from "../lib/motion.js";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
+import { useIsomorphicLayoutEffect } from "../lib/useIsomorphicLayoutEffect.js";
+import { APP_NAME } from "../lib/brand.js";
+import { AuthOtpStep, AuthShell } from "../components/auth/index.js";
 import GoogleIcon from "../components/GoogleIcon.jsx";
-import { Eye, EyeOff, KeyRound, Loader2, Lock, Mail, Zap } from "lucide-react";
+import { Button, TextField } from "../components/ui/index.js";
+import { AlertCircle, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import toast from "react-hot-toast";
 
 const LoginPage = () => {
@@ -19,6 +25,11 @@ const LoginPage = () => {
     email: "",
     password: "",
   });
+  const [fieldErrors, setFieldErrors] = useState({
+    email: "",
+    password: "",
+    code: "",
+  });
   const [pendingVerification, setPendingVerification] = useState(false);
   const [verificationCode, setVerificationCode] = useState("");
   const [verificationTarget, setVerificationTarget] = useState("");
@@ -26,8 +37,44 @@ const LoginPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+  const formCardRef = useRef(null);
+  const shakeAnimRef = useRef(null);
   const { isLoaded, signIn, setActive } = useSignIn();
   const navigate = useNavigate();
+  const reducedMotion = usePrefersReducedMotion();
+
+  // Staggered entrance animation for form fields on mount and step switch
+  useIsomorphicLayoutEffect(() => {
+    const card = formCardRef.current;
+    if (!card) return;
+    const items = card.querySelectorAll("[data-form-stagger]");
+    if (items.length === 0) return;
+
+    const handle = staggerList(items, {
+      distance: 10,
+      duration: 380,
+      step: 55,
+      start: 60,
+      reducedMotion,
+    });
+
+    return () => {
+      handle?.cancel?.();
+      shakeAnimRef.current?.cancel?.();
+    };
+  }, [pendingVerification, reducedMotion]);
+
+  const triggerErrorShake = () => {
+    const el = formCardRef.current;
+    if (!el || reducedMotion) return;
+    shakeAnimRef.current?.cancel?.();
+    shakeAnimRef.current = animate(el, {
+      translateX: [0, -8, 8, -5, 5, 0],
+      duration: 360,
+      ease: "inOutQuad",
+    });
+  };
 
   const applyOutcome = (outcome) => {
     if (outcome.status === "complete") {
@@ -40,20 +87,32 @@ const LoginPage = () => {
       setEmailAddressId(outcome.emailAddressId);
       setVerificationTarget(outcome.safeIdentifier);
       setVerificationCode("");
+      setFieldErrors({ email: "", password: "", code: "" });
       setPendingVerification(true);
       toast.success("Verification code sent to your email!");
       return;
     }
 
+    triggerErrorShake();
     toast.error(outcome.message || "Unable to complete sign in");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.email.trim() || !formData.password) {
+    const nextErrors = {
+      email: !formData.email.trim() ? "Enter your email address" : "",
+      password: !formData.password ? "Enter your password" : "",
+      code: "",
+    };
+
+    if (nextErrors.email || nextErrors.password) {
+      setFieldErrors(nextErrors);
+      triggerErrorShake();
       toast.error("Please fill in all fields");
       return;
     }
+
+    setFieldErrors({ email: "", password: "", code: "" });
 
     if (!isLoaded) {
       toast.error("Authentication service is loading. Please wait a moment.");
@@ -91,6 +150,12 @@ const LoginPage = () => {
           });
           const ticket = migrateRes.data?.ticket;
           if (!ticket) {
+            setFieldErrors({
+              email: "",
+              password: "Invalid email or password",
+              code: "",
+            });
+            triggerErrorShake();
             toast.error("Invalid email or password");
             return;
           }
@@ -114,6 +179,8 @@ const LoginPage = () => {
             migrateErr?.errors?.[0]?.longMessage ||
             migrateErr?.errors?.[0]?.message ||
             "Invalid email or password";
+          setFieldErrors({ email: "", password: migrateMessage, code: "" });
+          triggerErrorShake();
           toast.error(migrateMessage);
           return;
         }
@@ -128,6 +195,8 @@ const LoginPage = () => {
         err?.errors?.[0]?.message ||
         err?.message ||
         "Invalid email or password";
+      setFieldErrors({ email: "", password: message, code: "" });
+      triggerErrorShake();
       toast.error(message);
     } finally {
       setIsLoading(false);
@@ -139,15 +208,23 @@ const LoginPage = () => {
     setVerificationCode("");
     setVerificationTarget("");
     setEmailAddressId(null);
+    setFieldErrors({ email: "", password: "", code: "" });
     setIsResending(false);
   };
 
   const handleVerifyCode = async (e) => {
     e.preventDefault();
     if (!verificationCode.trim()) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        code: "Enter the verification code from your email",
+      }));
+      triggerErrorShake();
       toast.error("Please enter the verification code");
       return;
     }
+
+    setFieldErrors((prev) => ({ ...prev, code: "" }));
 
     if (!isLoaded) {
       toast.error("Authentication service is loading. Please wait a moment.");
@@ -166,6 +243,11 @@ const LoginPage = () => {
         toast.success("Welcome back!");
         navigate("/");
       } else {
+        setFieldErrors((prev) => ({
+          ...prev,
+          code: outcome.message || "Verification incomplete",
+        }));
+        triggerErrorShake();
         toast.error(outcome.message || "Verification incomplete");
       }
     } catch (err) {
@@ -183,6 +265,8 @@ const LoginPage = () => {
         err?.errors?.[0]?.message ||
         err?.message ||
         "Invalid verification code";
+      setFieldErrors((prev) => ({ ...prev, code: message }));
+      triggerErrorShake();
       toast.error(message);
     } finally {
       setIsLoading(false);
@@ -195,6 +279,7 @@ const LoginPage = () => {
     setIsResending(true);
     try {
       await resendClientTrustCode({ signIn, emailAddressId });
+      setFieldErrors((prev) => ({ ...prev, code: "" }));
       toast.success("Verification code resent!");
     } catch (err) {
       console.error(
@@ -237,214 +322,197 @@ const LoginPage = () => {
         err?.errors?.[0]?.message ||
         err?.message ||
         "Google sign-in failed. Please try again.";
+      triggerErrorShake();
       toast.error(message);
       setIsGoogleLoading(false);
     }
   };
 
+  const passwordErrorId = fieldErrors.password ? "login-password-error" : undefined;
+
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 pt-16">
-      {/* Left Form */}
-      <div className="flex flex-col justify-center items-center p-6 sm:p-12">
-        <div className="w-full max-w-md space-y-8">
-          {/* Logo */}
-          <div className="text-center mb-8">
-            <div className="flex flex-col items-center gap-2 group">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-600/15 border border-indigo-500/20 flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Zap className="w-6 h-6 text-indigo-500 fill-indigo-500/20" />
-              </div>
-              <h1 className="text-2xl font-bold text-zinc-100 tracking-tight mt-2">
-                {pendingVerification ? "Verify Sign-In" : "Welcome back"}
-              </h1>
-              <p className="text-zinc-400 text-sm">
-                {pendingVerification
-                  ? `Enter the verification code sent to ${verificationTarget}`
-                  : "Sign in to your Pulse account"}
-              </p>
-            </div>
+    <AuthShell
+      heroTitle={APP_NAME}
+      heroSubtitle="FAST, PRIVATE MESSAGING — BUILT FOR REAL CONVERSATIONS."
+      formCardRef={formCardRef}
+    >
+      {/* Form header */}
+      <div className="space-y-1.5" data-form-stagger>
+        {pendingVerification && (
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-violet/40 bg-violet/15 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text mb-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
+            <span>2FA · Email Code</span>
           </div>
-
-          {pendingVerification ? (
-            <form onSubmit={handleVerifyCode} className="space-y-5">
-              <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                  Verification Code
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                    <KeyRound className="w-4 h-4 text-zinc-500" />
-                  </div>
-                  <input
-                    type="text"
-                    className="w-full pl-10 pr-4 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
-                    placeholder="123456"
-                    value={verificationCode}
-                    onChange={(e) => setVerificationCode(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm rounded-xl shadow-lg shadow-indigo-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
-                disabled={isLoading || isResending}
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Verifying...</span>
-                  </>
-                ) : (
-                  "Verify & Sign in"
-                )}
-              </button>
-
-              <div className="flex items-center justify-between pt-2 text-xs">
-                <button
-                  type="button"
-                  onClick={handleResendCode}
-                  disabled={isLoading || isResending}
-                  className="text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition-colors"
-                >
-                  {isResending ? "Resending..." : "Resend code"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCancelVerification}
-                  disabled={isLoading || isResending}
-                  className="text-zinc-400 hover:text-zinc-200 disabled:opacity-50 transition-colors"
-                >
-                  Back to Sign In
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              {/* Google OAuth Button */}
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={isGoogleLoading || !isLoaded}
-                className="w-full py-2.5 px-4 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 font-medium text-sm rounded-xl border border-zinc-800 hover:border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-3"
-              >
-                {isGoogleLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Connecting to Google...</span>
-                  </>
-                ) : (
-                  <>
-                    <GoogleIcon />
-                    <span>Continue with Google</span>
-                  </>
-                )}
-              </button>
-
-              {/* Divider */}
-              <div className="relative">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-zinc-800" />
-                </div>
-                <div className="relative flex justify-center text-xs">
-                  <span className="bg-zinc-950 px-3 text-zinc-500">or</span>
-                </div>
-              </div>
-
-              {/* Form */}
-              <form onSubmit={handleSubmit} className="space-y-5">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Email Address
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                      <Mail className="w-4 h-4 text-zinc-500" />
-                    </div>
-                    <input
-                      type="email"
-                      className="w-full pl-10 pr-4 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
-                      placeholder="you@example.com"
-                      value={formData.email}
-                      onChange={(e) =>
-                        setFormData({ ...formData, email: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                      <Lock className="w-4 h-4 text-zinc-500" />
-                    </div>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      className="w-full pl-10 pr-10 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
-                      placeholder="••••••••"
-                      value={formData.password}
-                      onChange={(e) =>
-                        setFormData({ ...formData, password: e.target.value })
-                      }
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-zinc-500 hover:text-zinc-300"
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm rounded-xl shadow-lg shadow-indigo-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
-                  disabled={isLoading}
-                >
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Signing in...</span>
-                    </>
-                  ) : (
-                    "Sign in"
-                  )}
-                </button>
-              </form>
-            </>
-          )}
-
-          {/* Footer */}
-          <div className="text-center pt-2">
-            <p className="text-xs text-zinc-400">
-              Don&apos;t have an account?{" "}
-              <Link
-                to="/signup"
-                className="text-indigo-400 hover:text-indigo-300 font-medium transition-colors"
-              >
-                Create an account
-              </Link>
-            </p>
-          </div>
-        </div>
+        )}
+        <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-text">
+          {pendingVerification ? "Verify Sign-In" : "Welcome back"}
+        </h2>
+        <p className="text-sm text-muted">
+          {pendingVerification
+            ? `Enter the code sent to ${verificationTarget}`
+            : `Sign in to continue to ${APP_NAME}.`}
+        </p>
       </div>
 
-      {/* Right Decorative Panel */}
-      <AuthImagePanel
-        title="Real-time messaging, reimagined."
-        subtitle="Experience fluid, instant communication with a sleek, distraction-free interface."
-      />
-    </div>
+      {pendingVerification ? (
+        <AuthOtpStep
+          id="login-otp"
+          label="Verification Code"
+          code={verificationCode}
+          onCodeChange={(value) => {
+            setVerificationCode(value);
+            if (fieldErrors.code) {
+              setFieldErrors((prev) => ({ ...prev, code: "" }));
+            }
+          }}
+          onSubmit={handleVerifyCode}
+          submitLabel="Verify & Sign in"
+          loadingLabel="Verifying..."
+          error={fieldErrors.code}
+          isLoading={isLoading}
+          isResending={isResending}
+          onResend={handleResendCode}
+          resendLabel="Resend code"
+          onBack={handleCancelVerification}
+          backLabel="Back to Sign In"
+        />
+      ) : (
+        <>
+          <div data-form-stagger>
+            <Button
+              type="button"
+              variant="ghost"
+              loading={isGoogleLoading}
+              disabled={isGoogleLoading || !isLoaded}
+              onClick={handleGoogleSignIn}
+              className="w-full min-h-[44px]"
+            >
+              {isGoogleLoading ? (
+                "Connecting to Google..."
+              ) : (
+                <>
+                  <GoogleIcon />
+                  <span>Continue with Google</span>
+                </>
+              )}
+            </Button>
+          </div>
+
+          <div data-form-stagger className="relative flex items-center gap-3">
+            <div className="h-px flex-1 bg-rim" />
+            <span className="font-mono text-[11px] uppercase tracking-widest text-muted">
+              or
+            </span>
+            <div className="h-px flex-1 bg-rim" />
+          </div>
+
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <div data-form-stagger>
+              <TextField
+                id="login-email"
+                label="Email Address"
+                type="email"
+                autoComplete="email"
+                inputMode="email"
+                placeholder="you@example.com"
+                value={formData.email}
+                onChange={(e) => {
+                  setFormData({ ...formData, email: e.target.value });
+                  if (fieldErrors.email) {
+                    setFieldErrors((prev) => ({ ...prev, email: "" }));
+                  }
+                }}
+                error={fieldErrors.email}
+                inputClassName="min-h-[44px]"
+                required
+              />
+            </div>
+
+            <div data-form-stagger className="flex flex-col gap-1.5">
+              <label
+                htmlFor="login-password"
+                className="text-xs font-mono font-medium uppercase tracking-wider text-muted"
+              >
+                Password
+                <span className="ml-1 text-danger" aria-hidden="true">
+                  *
+                </span>
+              </label>
+              <div className="relative">
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  required
+                  aria-invalid={fieldErrors.password ? "true" : undefined}
+                  aria-describedby={passwordErrorId}
+                  value={formData.password}
+                  onChange={(e) => {
+                    setFormData({ ...formData, password: e.target.value });
+                    if (fieldErrors.password) {
+                      setFieldErrors((prev) => ({ ...prev, password: "" }));
+                    }
+                  }}
+                  className={`w-full min-h-[44px] rounded-xl bg-surface pl-3.5 pr-12 py-2.5 text-sm text-text placeholder:text-muted/75 border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    fieldErrors.password
+                      ? "border-danger focus-visible:outline-danger"
+                      : "border-rim hover:border-violet/40 focus-visible:outline-violet"
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="absolute right-0 top-0 flex h-full min-w-[44px] items-center justify-center rounded-r-xl text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              {fieldErrors.password && (
+                <p
+                  id={passwordErrorId}
+                  role="alert"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-danger"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{fieldErrors.password}</span>
+                </p>
+              )}
+            </div>
+
+            <div data-form-stagger className="pt-1">
+              <Button
+                type="submit"
+                variant="primary"
+                loading={isLoading}
+                disabled={isLoading || isGoogleLoading}
+                className="w-full min-h-[44px]"
+              >
+                {isLoading ? "Signing in..." : "Sign in"}
+              </Button>
+            </div>
+          </form>
+        </>
+      )}
+
+      <div data-form-stagger className="pt-1 text-center">
+        <p className="text-xs text-muted">
+          Don&apos;t have an account?{" "}
+          <Link
+            to="/signup"
+            className="inline-flex min-h-[44px] items-center font-medium text-violet-300 hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet rounded-md px-1"
+          >
+            Create an account
+          </Link>
+        </p>
+      </div>
+    </AuthShell>
   );
 };
 

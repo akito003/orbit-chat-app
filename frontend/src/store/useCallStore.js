@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { useAuthStore } from "./useAuthStore.js";
 import { defaultWebRtcCallManager } from "../lib/callManager.js";
 import { createRingtonePlayer } from "../lib/ringtone.js";
+import { DEFAULT_USER_DISPLAY_NAME } from "../lib/brand.js";
 
 export const CALL_STATES = Object.freeze({
   IDLE: "idle",
@@ -72,7 +73,7 @@ function sanitizePeer(peer) {
   if (!peer || !peer._id) return null;
   return {
     _id: peer._id,
-    fullName: peer.fullName || "Pulse User",
+    fullName: peer.fullName || DEFAULT_USER_DISPLAY_NAME,
     profilePic: peer.profilePic || "",
   };
 }

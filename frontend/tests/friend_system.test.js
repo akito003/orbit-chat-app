@@ -380,8 +380,14 @@ async function runTests() {
 
     // Verify UI component contracts on Sidebar, NewChatModal, FriendRequestsModal, ChatHeader, ChatContainer, MessageInput
     const sidebarSrc = fs.readFileSync(path.resolve(__dirname, "../src/components/Sidebar.jsx"), "utf8");
-    const discoverSrc = fs.readFileSync(path.resolve(__dirname, "../src/components/NewChatModal.jsx"), "utf8");
-    const requestsSrc = fs.readFileSync(path.resolve(__dirname, "../src/components/FriendRequestsModal.jsx"), "utf8");
+    const discoverSrc =
+      fs.readFileSync(path.resolve(__dirname, "../src/components/NewChatModal.jsx"), "utf8") +
+      "\n" +
+      fs.readFileSync(path.resolve(__dirname, "../src/components/DiscoverPeoplePanel.jsx"), "utf8");
+    const requestsSrc =
+      fs.readFileSync(path.resolve(__dirname, "../src/components/FriendRequestsModal.jsx"), "utf8") +
+      "\n" +
+      fs.readFileSync(path.resolve(__dirname, "../src/components/FriendRequestsPanel.jsx"), "utf8");
     const headerSrc = fs.readFileSync(path.resolve(__dirname, "../src/components/ChatHeader.jsx"), "utf8");
     const inputSrc = fs.readFileSync(path.resolve(__dirname, "../src/components/MessageInput.jsx"), "utf8");
 

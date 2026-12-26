@@ -1,6 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { animate } from "animejs";
 import { Phone, PhoneOff, Video, VideoOff } from "lucide-react";
 import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
+
+const EXIT_DURATION_MS = 180;
 
 const IncomingCallModal = () => {
   const status = useCallStore((s) => s.status);
@@ -8,9 +12,54 @@ const IncomingCallModal = () => {
   const peer = useCallStore((s) => s.peer);
   const acceptCall = useCallStore((s) => s.acceptCall);
   const declineCall = useCallStore((s) => s.declineCall);
+  const reducedMotion = usePrefersReducedMotion();
 
   const isOpen = status === CALL_STATES.INCOMING_RINGING && Boolean(peer);
-  const isVideo = mode === "video";
+  const [snapshot, setSnapshot] = useState(() =>
+    isOpen ? { peer, mode } : null
+  );
+
+  // Adjust snapshot state during render (no synchronous setState inside effects)
+  if (isOpen) {
+    if (!snapshot || snapshot.peer !== peer || snapshot.mode !== mode) {
+      setSnapshot({ peer, mode });
+    }
+  } else if (reducedMotion && snapshot !== null) {
+    setSnapshot(null);
+  }
+
+  const isExiting = !isOpen && Boolean(snapshot) && !reducedMotion;
+  const overlayRef = useRef(null);
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    if (!isExiting) return;
+
+    const targets = [overlayRef.current, panelRef.current].filter(Boolean);
+    let cancelled = false;
+    const anim =
+      targets.length > 0
+        ? animate(targets, {
+            opacity: 0,
+            translateY: 8,
+            duration: EXIT_DURATION_MS,
+            ease: "inQuad",
+            onComplete: () => {
+              if (!cancelled) setSnapshot(null);
+            },
+          })
+        : null;
+
+    const timer = setTimeout(() => {
+      if (!cancelled) setSnapshot(null);
+    }, EXIT_DURATION_MS + 40);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      anim?.cancel?.();
+    };
+  }, [isExiting]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -23,58 +72,72 @@ const IncomingCallModal = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, declineCall]);
 
-  if (!isOpen) return null;
+  if (!snapshot) return null;
+
+  const activePeer = isOpen ? peer : snapshot.peer;
+  const activeMode = isOpen ? mode : snapshot.mode;
+  const isVideo = activeMode === "video";
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      ref={overlayRef}
+      data-call-modal-state={isExiting ? "exiting" : "open"}
+      className="motion-overlay-enter fixed inset-0 z-50 h-dvh flex items-center justify-center bg-void/75 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="incoming-call-title"
     >
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl text-center space-y-5">
-        <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
-          <span className="absolute inset-0 rounded-full bg-emerald-500/20 animate-ping" />
-          {peer.profilePic ? (
-            <img
-              src={peer.profilePic}
-              alt={peer.fullName}
-              className="relative w-20 h-20 rounded-full object-cover border-2 border-emerald-500/50"
-            />
-          ) : (
-            <div className="relative w-20 h-20 rounded-full bg-indigo-600/25 text-indigo-300 border-2 border-emerald-500/50 flex items-center justify-center text-2xl font-bold">
-              {peer.fullName?.charAt(0)?.toUpperCase() || "U"}
-            </div>
-          )}
+      <div
+        ref={panelRef}
+        className="motion-panel-enter w-full max-w-sm rounded-[28px] glass p-7 shadow-2xl text-center space-y-5"
+      >
+        <div className="relative mx-auto w-24 h-24 flex items-center justify-center">
+          <span className="absolute inset-0 rounded-full bg-crimson/25 animate-ping motion-reduce:animate-none" />
+          <div className="orbit-ring-online">
+            {activePeer.profilePic ? (
+              <img
+                src={activePeer.profilePic}
+                alt={activePeer.fullName}
+                className="relative w-20 h-20 rounded-full object-cover bg-surface block"
+              />
+            ) : (
+              <div className="relative w-20 h-20 rounded-full bg-surface text-violet-300 flex items-center justify-center text-2xl font-display font-bold">
+                {activePeer.fullName?.charAt(0)?.toUpperCase() || "U"}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-rim bg-surface/80 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-corona">
+            <span className="h-1.5 w-1.5 rounded-full bg-crimson animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+            <span>{isVideo ? "Incoming video call" : "Incoming voice call..."}</span>
+          </div>
           <h2
             id="incoming-call-title"
-            className="text-lg font-semibold text-zinc-100 truncate"
+            className="font-display text-xl font-semibold text-text truncate"
           >
-            {peer.fullName}
+            {activePeer.fullName}
           </h2>
-          <p className="text-xs font-medium text-emerald-400">
-            {isVideo ? "Incoming video call" : "Incoming voice call..."}
-          </p>
         </div>
 
         <div className="flex items-center justify-center gap-6 pt-2">
           <button
             type="button"
+            disabled={isExiting}
             onClick={declineCall}
             aria-label={isVideo ? "Decline video call" : "Decline voice call"}
-            className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-600/25 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-400"
+            className="w-14 h-14 min-w-[44px] min-h-[44px] rounded-full bg-danger hover:bg-danger/90 text-void flex items-center justify-center shadow-lg transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
           >
             <PhoneOff className="w-6 h-6" aria-hidden="true" />
           </button>
           <button
             type="button"
+            disabled={isExiting}
             onClick={() => acceptCall({ withCamera: true })}
             aria-label={isVideo ? "Accept video call" : "Accept voice call"}
             autoFocus
-            className="w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            className="w-14 h-14 min-w-[44px] min-h-[44px] rounded-full bg-success hover:bg-success/90 text-void flex items-center justify-center shadow-lg transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success"
           >
             {isVideo ? (
               <Video className="w-6 h-6" aria-hidden="true" />
@@ -87,11 +150,12 @@ const IncomingCallModal = () => {
         {isVideo && (
           <button
             type="button"
+            disabled={isExiting}
             onClick={() => acceptCall({ withCamera: false })}
             aria-label="Answer with camera off"
-            className="mx-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            className="mx-auto inline-flex min-h-[44px] items-center gap-1.5 px-4 py-1.5 rounded-full bg-surface hover:bg-violet/15 border border-rim text-xs font-medium text-text transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
           >
-            <VideoOff className="w-3.5 h-3.5" aria-hidden="true" />
+            <VideoOff className="w-4 h-4" aria-hidden="true" />
             Answer with camera off
           </button>
         )}

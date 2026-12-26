@@ -225,13 +225,13 @@ const MessageInput = () => {
 
   if (!isAi && selectedUser && !isFriend) {
     return (
-      <div className="p-3.5 w-full border-t border-zinc-800/80 bg-zinc-950/70 backdrop-blur-md">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-zinc-900/80 border border-zinc-800 text-xs">
-          <div className="flex items-center gap-2.5 text-zinc-400">
-            <Lock className="w-4 h-4 text-zinc-500 shrink-0" />
+      <div className="px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] w-full shrink-0">
+        <div className="glass flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl text-xs">
+          <div className="flex items-center gap-2.5 text-muted">
+            <Lock className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
             <span>
               You must be friends with{" "}
-              <span className="text-zinc-200 font-medium">{selectedUser.fullName}</span> to send
+              <span className="text-text font-medium">{selectedUser.fullName}</span> to send
               new messages or media.
             </span>
           </div>
@@ -244,26 +244,26 @@ const MessageInput = () => {
                 onClick={() =>
                   respondToFriendRequest(incomingReq.requestId || incomingReq._id, "accept")
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-success hover:bg-success/90 text-void font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success"
               >
                 {isActionBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 ) : (
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
                 <span>Accept Request</span>
               </button>
             ) : outgoingReq ? (
               <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 font-medium">
-                  <Clock className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-void/70 border border-rim text-text font-medium">
+                  <Clock className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
                   <span>Request Sent</span>
                 </span>
                 <button
                   type="button"
                   disabled={isActionBusy}
                   onClick={() => cancelFriendRequest(selectedUser._id)}
-                  className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                  className="min-h-[38px] px-3 py-1.5 rounded-full bg-void/70 hover:bg-void border border-rim text-text font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
                 >
                   Cancel
                 </button>
@@ -273,12 +273,12 @@ const MessageInput = () => {
                 type="button"
                 disabled={isActionBusy}
                 onClick={() => sendFriendRequest(selectedUser._id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-violet-button hover:bg-violet text-white font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
               >
                 {isActionBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 ) : (
-                  <UserPlus className="w-3.5 h-3.5" />
+                  <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
                 <span>Add Friend</span>
               </button>
@@ -290,69 +290,69 @@ const MessageInput = () => {
   }
 
   return (
-    <div className="p-3 w-full border-t border-zinc-800/80 bg-zinc-950/60 backdrop-blur-md">
-      {/* Media preview */}
-      {mediaPreview && (
-        <div className="mb-3 flex items-center gap-3">
-          <div className="relative">
-            {mediaType === "video" ? (
-              <video
-                src={mediaPreview}
-                controls
-                muted
-                playsInline
-                className="w-28 h-20 object-cover rounded-xl border border-zinc-700 shadow-md bg-black"
-              />
-            ) : (
-              <img
-                src={mediaPreview}
-                alt="Preview"
-                className="w-16 h-16 object-cover rounded-xl border border-zinc-700 shadow-md"
-              />
-            )}
-            <button
-              onClick={removeMedia}
-              disabled={isSending}
-              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center border border-zinc-600 transition-colors disabled:opacity-50"
-              type="button"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-          {uploadProgress !== null && (
-            <div className="flex-1 max-w-xs space-y-1">
-              <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
-                <span>Uploading video...</span>
-                <span>{uploadProgress}%</span>
-              </div>
-              <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-indigo-500 transition-all duration-150"
-                  style={{ width: `${uploadProgress}%` }}
+    <div
+      data-composer-dock
+      className="px-3 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] w-full shrink-0"
+    >
+      {/* Floating glass pill dock */}
+      <div
+        className={`glass px-2 py-1.5 shadow-xl ${
+          mediaPreview ? "rounded-3xl" : "rounded-full"
+        }`}
+      >
+        {/* Media preview */}
+        {mediaPreview && (
+          <div className="motion-enter-rise px-2 pt-1.5 pb-2.5 flex items-center gap-3">
+            <div className="relative">
+              {mediaType === "video" ? (
+                <video
+                  src={mediaPreview}
+                  controls
+                  muted
+                  playsInline
+                  className="w-28 h-20 object-cover rounded-2xl border border-rim shadow-md bg-void"
                 />
-              </div>
+              ) : (
+                <img
+                  src={mediaPreview}
+                  alt="Preview"
+                  className="w-16 h-16 object-cover rounded-2xl border border-rim shadow-md"
+                />
+              )}
+              <button
+                onClick={removeMedia}
+                disabled={isSending}
+                className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-surface hover:bg-danger/20 hover:text-danger text-text flex items-center justify-center border border-rim transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+                type="button"
+                aria-label="Remove attachment"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
             </div>
-          )}
-        </div>
-      )}
+            {uploadProgress !== null && (
+              <div className="flex-1 max-w-xs space-y-1">
+                <div className="flex justify-between text-[11px] text-muted font-mono">
+                  <span>Uploading video...</span>
+                  <span>{uploadProgress}%</span>
+                </div>
+                <div className="w-full h-1.5 bg-void/70 border border-rim rounded-full overflow-hidden">
+                  <div
+                    className="h-full w-full origin-left bg-violet transition-transform duration-150"
+                    style={{
+                      transform: `scaleX(${Math.min(
+                        100,
+                        Math.max(0, uploadProgress)
+                      ) / 100})`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
-      {/* Input bar */}
-      <form onSubmit={handleSendMessage} className="flex items-center gap-2">
-        <div className="flex-1 flex gap-2">
-          <input
-            type="text"
-            maxLength={isAi ? 2000 : 4000}
-            className="w-full bg-zinc-900/90 border border-zinc-800 text-zinc-100 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 placeholder-zinc-500 transition-colors"
-            placeholder={isAi ? "Message Tuesday..." : "Type a message..."}
-            value={text}
-            onChange={(e) => {
-              const nextValue = e.target.value;
-              setText(nextValue);
-              typingControllerRef.current?.onTextChange(nextValue);
-            }}
-            onKeyDown={handleKeyDown}
-          />
-
+        {/* Input row */}
+        <form onSubmit={handleSendMessage} className="flex items-center gap-1.5">
           {!isAi && (
             <>
               <input
@@ -365,33 +365,50 @@ const MessageInput = () => {
 
               <button
                 type="button"
-                className={`p-2.5 rounded-xl border border-zinc-800 transition-colors ${
+                className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-[color,background-color,transform] duration-200 active:scale-95 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet ${
                   mediaPreview
-                    ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
-                    : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80"
+                    ? "text-success bg-success/15"
+                    : "text-muted hover:text-text hover:bg-surface/80"
                 }`}
                 onClick={() => fileInputRef.current?.click()}
                 title="Attach image or video"
+                aria-label="Attach image or video"
               >
-                <Image className="w-5 h-5" />
+                <Image className="w-5 h-5" aria-hidden="true" />
               </button>
             </>
           )}
-        </div>
 
-        <button
-          type="submit"
-          className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md shadow-indigo-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-          disabled={(!text.trim() && !mediaPreview) || isSending || (isAi && isAiLoading)}
-          title="Send message"
-        >
-          {isSending || (isAi && isAiLoading) ? (
-            <Loader2 className="w-5 h-5 animate-spin" />
-          ) : (
-            <Send className="w-5 h-5" />
-          )}
-        </button>
-      </form>
+          <input
+            type="text"
+            maxLength={isAi ? 2000 : 4000}
+            aria-label={isAi ? "Message Tuesday" : "Message"}
+            className="flex-1 min-w-0 bg-transparent text-text px-3 py-2.5 text-sm focus:outline-none placeholder:text-muted/75"
+            placeholder={isAi ? "Message Tuesday..." : "Type a message..."}
+            value={text}
+            onChange={(e) => {
+              const nextValue = e.target.value;
+              setText(nextValue);
+              typingControllerRef.current?.onTextChange(nextValue);
+            }}
+            onKeyDown={handleKeyDown}
+          />
+
+          <button
+            type="submit"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-violet-button hover:bg-violet text-white rounded-full shadow-sm disabled:opacity-45 disabled:cursor-not-allowed transition-[background-color,transform] duration-200 active:scale-95 disabled:active:scale-100 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+            disabled={(!text.trim() && !mediaPreview) || isSending || (isAi && isAiLoading)}
+            title="Send message"
+            aria-label="Send message"
+          >
+            {isSending || (isAi && isAiLoading) ? (
+              <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <Send className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+        </form>
+      </div>
     </div>
   );
 };

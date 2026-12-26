@@ -1,20 +1,22 @@
 import { useCallback, useEffect } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { useAuth, AuthenticateWithRedirectCallback } from "@clerk/react";
 import { useAuthStore } from "./store/useAuthStore.js";
 import { useChatStore } from "./store/useChatStore.js";
 import { useFriendStore } from "./store/useFriendStore.js";
 import { CALL_STATES, useCallStore } from "./store/useCallStore.js";
+import { APP_NAME } from "./lib/brand.js";
 import { setAuthTokenGetter } from "./lib/axios.js";
 import Navbar from "./components/Navbar.jsx";
 import IncomingCallModal from "./components/IncomingCallModal.jsx";
 import CallScreen from "./components/CallScreen.jsx";
 import HomePage from "./pages/HomePage.jsx";
+import DiscoverPage from "./pages/DiscoverPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
-import { Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Info, Loader2 } from "lucide-react";
 
 function App() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
@@ -109,26 +111,34 @@ function App() {
     unsubscribeFromCallEvents,
   ]);
 
+  const { pathname } = useLocation();
   const isBooting = !isLoaded || (isSignedIn && isCheckingAuth && !authUser);
+  const isShellRoute =
+    Boolean(isSignedIn) &&
+    (pathname === "/" || pathname === "/discover" || pathname === "/profile");
 
   return (
     <>
       {isBooting ? (
-        <div className="flex flex-col items-center justify-center h-screen bg-zinc-950 text-zinc-400 gap-3">
-          <Loader2 className="w-9 h-9 text-indigo-500 animate-spin" />
-          <p className="text-xs font-mono tracking-wider uppercase text-zinc-500">
-            Connecting to Pulse...
+        <div className="flex flex-col items-center justify-center h-dvh bg-void text-muted gap-3">
+          <Loader2 className="w-9 h-9 text-violet animate-spin motion-reduce:animate-none" />
+          <p className="text-xs font-mono tracking-wider uppercase text-muted">
+            Connecting to {APP_NAME}...
           </p>
         </div>
       ) : (
-        <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
-          <Navbar />
+        <div className="min-h-dvh bg-void text-text flex flex-col antialiased selection:bg-violet/30 selection:text-text">
+          {!isShellRoute && <Navbar />}
 
           <main className="flex-1 flex flex-col">
             <Routes>
               <Route
                 path="/"
                 element={isSignedIn ? <HomePage /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/discover"
+                element={isSignedIn ? <DiscoverPage /> : <Navigate to="/login" />}
               />
               <Route
                 path="/signup"
@@ -156,9 +166,26 @@ function App() {
             position="top-center"
             toastOptions={{
               style: {
-                background: "#18181b",
-                color: "#f4f4f5",
-                border: "1px solid #27272a",
+                background: "var(--color-surface)",
+                color: "var(--color-text)",
+                border: "1px solid var(--color-rim)",
+              },
+              blank: {
+                icon: <Info className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />,
+              },
+              success: {
+                icon: <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />,
+                iconTheme: {
+                  primary: "var(--color-success)",
+                  secondary: "var(--color-void)",
+                },
+              },
+              error: {
+                icon: <AlertCircle className="w-4 h-4 text-danger shrink-0" aria-hidden="true" />,
+                iconTheme: {
+                  primary: "var(--color-danger)",
+                  secondary: "var(--color-text)",
+                },
               },
             }}
           />
@@ -173,7 +200,7 @@ function App() {
         aria-hidden={!showRemoteVideo}
         className={
           showRemoteVideo
-            ? "fixed inset-0 z-40 w-full h-full object-cover bg-zinc-950"
+            ? "fixed inset-0 z-40 w-full h-full object-cover bg-void"
             : "hidden"
         }
       />

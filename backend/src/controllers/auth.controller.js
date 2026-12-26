@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { createClerkClient } from "@clerk/express";
 import User from "../models/user.model.js";
 import cloudinary from "../lib/cloudinary.js";
+import { APP_NAME } from "../config/brand.js";
 
 const STALE_MIGRATION_MS = 30 * 1000;
 const SIGN_IN_TICKET_TTL_SECONDS = 60;
@@ -57,7 +58,7 @@ function getClerkClient() {
 function splitFullName(fullName = "") {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   return {
-    firstName: parts[0] || "Pulse",
+    firstName: parts[0] || APP_NAME,
     lastName: parts.slice(1).join(" ") || "",
   };
 }

@@ -1,9 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { animate } from "animejs";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
+
+const OPEN_DURATION = 220;
+const CLOSE_DURATION = 180;
 
 /**
  * Accessible wrapper around the native HTML <dialog> modal element.
- * Handles top-layer presentation via showModal(), Esc/back-gesture dismissal,
- * light dismiss (`closedby="any"` + fallback), and scroll-chaining prevention.
+ * Handles top-layer presentation, animated enter/exit, Esc/back-gesture and
+ * outside-click dismissal, focus containment, and scroll-chaining prevention.
  */
 const ModalDialog = ({
   isOpen,
@@ -13,69 +18,190 @@ const ModalDialog = ({
   children,
 }) => {
   const dialogRef = useRef(null);
+  const panelRef = useRef(null);
+  const openAnimationRef = useRef(null);
+  const closeAnimationRef = useRef(null);
+  const pressedOutsideRef = useRef(false);
+  const suppressNativeCloseRef = useRef(false);
+  const previousFocusRef = useRef(null);
+  const isOpenRef = useRef(isOpen);
+  const onCloseRef = useRef(onClose);
+  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen) {
-      if (!dialog.open && typeof dialog.showModal === "function") {
-        dialog.showModal();
-      }
-    } else if (dialog.open && typeof dialog.close === "function") {
-      dialog.close();
-    }
+    isOpenRef.current = isOpen;
   }, [isOpen]);
 
-  // Fallback light-dismiss for browsers without native HTMLDialogElement `closedBy` support
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const resetPanelStyles = useCallback(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    panel.style.opacity = "";
+    panel.style.transform = "";
+  }, []);
+
+  const restorePreviousFocus = useCallback(() => {
+    const target = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (
+      target &&
+      target.isConnected !== false &&
+      typeof target.focus === "function"
+    ) {
+      try {
+        target.focus();
+      } catch {
+        // Ignore focus errors if element is no longer focusable
+      }
+    }
+  }, []);
+
+  const closeDialogNow = useCallback(() => {
+    const dialog = dialogRef.current;
+    closeAnimationRef.current = null;
+
+    if (dialog?.open) {
+      suppressNativeCloseRef.current = true;
+      dialog.close();
+    }
+    if (dialog) {
+      dialog.dataset.motionState = "closed";
+    }
+    resetPanelStyles();
+    restorePreviousFocus();
+  }, [resetPanelStyles, restorePreviousFocus]);
+
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    const panel = panelRef.current;
+    if (!dialog || !panel) return;
 
-    let pressedOutside = false;
-    const isOutside = (event) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        event.clientX < rect.left ||
-        event.clientX > rect.right ||
-        event.clientY < rect.top ||
-        event.clientY > rect.bottom
-      );
-    };
+    openAnimationRef.current?.cancel?.();
+    openAnimationRef.current = null;
 
-    const handlePointerDown = (event) => {
-      pressedOutside = event.target === dialog && isOutside(event);
-    };
+    if (isOpen) {
+      closeAnimationRef.current?.cancel?.();
+      closeAnimationRef.current = null;
 
-    const handlePointerUp = (event) => {
-      if (pressedOutside && event.target === dialog && isOutside(event)) {
-        dialog.close();
+      if (!dialog.open && typeof dialog.showModal === "function") {
+        if (typeof document !== "undefined" && document.activeElement !== dialog) {
+          previousFocusRef.current = document.activeElement;
+        }
+        dialog.showModal();
       }
-      pressedOutside = false;
-    };
+      dialog.dataset.motionState = "open";
 
-    dialog.addEventListener("pointerdown", handlePointerDown);
-    dialog.addEventListener("pointerup", handlePointerUp);
+      if (reducedMotion) {
+        resetPanelStyles();
+      } else {
+        panel.style.opacity = "0";
+        panel.style.transform = "translateY(10px) scale(0.985)";
+        openAnimationRef.current = animate(panel, {
+          opacity: [0, 1],
+          translateY: [10, 0],
+          scale: [0.985, 1],
+          duration: OPEN_DURATION,
+          ease: "outQuart",
+        });
+      }
+      return;
+    }
+
+    if (!dialog.open) {
+      dialog.dataset.motionState = "closed";
+      return;
+    }
+
+    dialog.dataset.motionState = "closing";
+
+    if (reducedMotion) {
+      closeDialogNow();
+      return;
+    }
+
+    const closingAnimation = animate(panel, {
+      opacity: 0,
+      translateY: 8,
+      scale: 0.985,
+      duration: CLOSE_DURATION,
+      ease: "inQuad",
+      onComplete: () => {
+        if (closeAnimationRef.current !== closingAnimation) return;
+        if (isOpenRef.current) return;
+        closeDialogNow();
+      },
+    });
+    closeAnimationRef.current = closingAnimation;
+  }, [closeDialogNow, isOpen, reducedMotion, resetPanelStyles]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
     return () => {
-      dialog.removeEventListener("pointerdown", handlePointerDown);
-      dialog.removeEventListener("pointerup", handlePointerUp);
+      openAnimationRef.current?.cancel?.();
+      closeAnimationRef.current?.cancel?.();
+      if (dialog?.open) {
+        suppressNativeCloseRef.current = true;
+        dialog.close();
+        restorePreviousFocus();
+      }
     };
+  }, [restorePreviousFocus]);
+
+  const requestClose = useCallback(() => {
+    onCloseRef.current?.();
   }, []);
+
+  const isOutsideDialog = (event) => {
+    const dialog = dialogRef.current;
+    if (!dialog || event.target !== dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    );
+  };
+
+  const handlePointerDown = (event) => {
+    pressedOutsideRef.current = isOutsideDialog(event);
+  };
+
+  const handlePointerUp = (event) => {
+    if (pressedOutsideRef.current && isOutsideDialog(event)) {
+      requestClose();
+    }
+    pressedOutsideRef.current = false;
+  };
+
+  const handleNativeClose = () => {
+    if (suppressNativeCloseRef.current) {
+      suppressNativeCloseRef.current = false;
+      return;
+    }
+    requestClose();
+  };
 
   return (
     <dialog
       ref={dialogRef}
-      closedby="any"
+      closedby="none"
       aria-labelledby={labelledBy}
-      onClose={() => {
-        if (dialogRef.current) {
-          dialogRef.current.returnValue = "";
-        }
-        onClose?.();
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 border-0 text-zinc-100 focus:outline-none`}
+      onClose={handleNativeClose}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 border-0 text-text focus:outline-none`}
     >
-      {isOpen ? children : null}
+      <div ref={panelRef} className="w-full">
+        {children}
+      </div>
     </dialog>
   );
 };
