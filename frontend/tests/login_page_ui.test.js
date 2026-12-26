@@ -87,15 +87,22 @@ async function runTests() {
     );
     assert(
       panelHtml.includes("Orbit") &&
+        panelHtml.includes("lowercase") &&
+        panelHtml.includes("text-corona") &&
         panelHtml.includes("font-display") &&
         panelHtml.includes("font-mono") &&
-        panelHtml.includes("<svg") &&
+        panelHtml.includes("data-orbit-motif") &&
+        panelHtml.includes("data-orbit-dot") &&
+        panelHtml.includes('stop-color="var(--color-crimson)"') &&
+        panelHtml.includes('stop-color="var(--color-corona)"') &&
+        panelHtml.includes("glass") &&
+        panelHtml.includes("bg-outgoing") &&
         panelHtml.includes("rounded-bl-[6px]") &&
         panelHtml.includes("rounded-tl-[6px]") &&
         panelHtml.includes("rounded-br-[6px]") &&
         panelHtml.includes("rounded-t-[22px]") &&
         panelHtml.includes("data-typing-dot"),
-      "AuthImagePanel renders Orbit wordmark, SVG pulse line, 3 adaptive-corner sample bubbles, and typing dots"
+      "AuthImagePanel renders lowercase Orbit wordmark with corona dot, eclipse SVG orbit motif, glass incoming & violet outgoing bubbles, and typing dots"
     );
 
     const loginHtml = renderToStaticMarkup(
@@ -106,11 +113,12 @@ async function runTests() {
       )
     );
     assert(
-      loginHtml.includes("bg-obsidian") &&
+      loginHtml.includes("bg-void") &&
         loginHtml.includes("feTurbulence") &&
-        loginHtml.includes("radial-gradient") &&
+        loginHtml.includes("rgba(139,92,246,0.22)") &&
+        loginHtml.includes("rgba(255,46,84,0.12)") &&
         loginHtml.includes("glass"),
-      "LoginPage renders obsidian background, inline SVG grain, single violet glow, and glass form panel"
+      "LoginPage renders void background, inline SVG grain, violet + small crimson corner glow, and glass form panel"
     );
 
     assert(
@@ -135,12 +143,12 @@ async function runTests() {
     );
 
     assert(
-      loginHtml.includes("bg-acid") &&
+      loginHtml.includes("bg-violet-button") &&
         loginHtml.includes("shadow-hard") &&
         loginHtml.includes("Continue with Google") &&
         loginHtml.includes('href="/signup"') &&
         loginHtml.includes("Create an account"),
-      "LoginPage renders acid primary button with hard shadow, Google sign-in, and /signup link"
+      "LoginPage renders violet-button primary button with corona hard shadow, Google sign-in, and /signup link"
     );
 
     assert(
@@ -189,11 +197,15 @@ async function runTests() {
         loginSrc.includes("triggerErrorShake") &&
         loginSrc.includes("shakeAnimRef.current?.cancel?.()") &&
         panelSrc.includes("prefersReducedMotion()") &&
-        panelSrc.includes("createDrawable") &&
+        panelSrc.includes("createMotionPath") &&
+        panelSrc.includes("ORBIT_ELLIPSE_PATH") &&
+        panelSrc.includes("orbitPathRef") &&
+        !panelSrc.includes("PULSE_PATH") &&
+        !panelSrc.includes("pulsePathRef") &&
         panelSrc.includes("loop: true") &&
         panelSrc.includes("data-typing-dot") &&
         panelSrc.includes("handle?.cancel?.()"),
-      "All anime.js animations respect prefers-reduced-motion and cancel on unmount"
+      "All anime.js animations respect prefers-reduced-motion, use renamed orbit identifiers, and cancel on unmount"
     );
 
     assert(

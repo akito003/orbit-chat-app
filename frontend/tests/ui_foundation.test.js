@@ -63,24 +63,30 @@ async function runTests() {
     );
     assert(
       indexCss.includes("@theme") &&
-        indexCss.includes("--color-obsidian: #0a0a0f") &&
-        indexCss.includes("--color-surface: #12121a") &&
-        indexCss.includes("--color-surface-2: #1a1a26") &&
-        indexCss.includes("--color-line: rgba(255, 255, 255, 0.1)") &&
-        indexCss.includes("--color-text: #ededf5") &&
-        indexCss.includes("--color-muted: #a8a8bc") &&
-        indexCss.includes("--color-acid: #d4ff00") &&
+        indexCss.includes("--color-void: #07060b") &&
+        indexCss.includes("--color-surface: #100e18") &&
         indexCss.includes("--color-violet: #8b5cf6") &&
-        indexCss.includes("--color-cyan: #22d3ee") &&
-        indexCss.includes("--color-danger: #ff5c7a") &&
+        indexCss.includes("--color-violet-button: #7c3aed") &&
+        indexCss.includes("--color-crimson: #ff2e54") &&
+        indexCss.includes("--color-corona: #ffb020") &&
+        indexCss.includes("--color-text: #f3f1f8") &&
+        indexCss.includes("--color-muted: #958da8") &&
+        indexCss.includes("--color-rim: rgba(255, 255, 255, 0.08)") &&
+        indexCss.includes("--color-danger: #ef4444") &&
+        indexCss.includes("--eclipse-gradient: linear-gradient(135deg, #ff2e54, #7c3aed, #ffb020)") &&
+        !indexCss.includes("--color-acid") &&
+        !indexCss.includes("--color-obsidian") &&
+        !indexCss.includes("#d4ff00") &&
         indexCss.includes("--font-display:") &&
         indexCss.includes("--font-sans:") &&
         indexCss.includes("--font-mono:") &&
         indexCss.includes("--radius-bubble: 22px") &&
         indexCss.includes("--radius-bubble-tight: 6px") &&
         indexCss.includes("@utility glass") &&
-        indexCss.includes("@utility shadow-hard"),
-      "index.css defines all required @theme color, font, radius tokens and glass/shadow-hard utilities"
+        indexCss.includes("rgba(22, 18, 34, 0.72)") &&
+        indexCss.includes("@utility shadow-hard") &&
+        indexCss.includes("var(--color-corona)"),
+      "index.css defines all Eclipse @theme tokens, glass, corona shadow-hard, and removes old acid/obsidian tokens"
     );
     assert(
       indexCss.includes("background: #0f0f0f") && indexCss.includes("color: #f0f0f0"),
@@ -216,14 +222,16 @@ async function runTests() {
         React.createElement(Button, { variant: "danger" }, "Delete")
       );
       assert(
-        primaryHtml.includes("bg-acid") &&
-          primaryHtml.includes("text-obsidian") &&
+        primaryHtml.includes("bg-violet-button") &&
+          primaryHtml.includes("text-white") &&
           primaryHtml.includes("shadow-hard") &&
           primaryHtml.includes("focus-visible:outline-2") &&
+          primaryHtml.includes("focus-visible:outline-violet") &&
           ghostHtml.includes("bg-transparent") &&
-          ghostHtml.includes("border-line") &&
-          dangerHtml.includes("bg-danger"),
-        "Button renders primary (acid), ghost, and danger variants with visible focus rings"
+          ghostHtml.includes("border-rim") &&
+          dangerHtml.includes("bg-danger") &&
+          dangerHtml.includes("text-void"),
+        "Button renders primary (violet-button + white + corona hard shadow), ghost, and danger variants with violet focus rings"
       );
 
       // Button disabled & loading states
@@ -263,8 +271,11 @@ async function runTests() {
           fieldErrorHtml.includes('aria-describedby="email-field-hint email-field-error"') &&
           fieldErrorHtml.includes('id="email-field-error"') &&
           fieldErrorHtml.includes('role="alert"') &&
+          fieldErrorHtml.includes("<svg") &&
+          fieldErrorHtml.includes("text-danger") &&
+          !fieldErrorHtml.includes("crimson") &&
           fieldErrorHtml.includes("Enter a valid email"),
-        "TextField renders real <label>, autoComplete/inputMode, and error wired with aria-describedby + role='alert'"
+        "TextField renders real <label>, autoComplete/inputMode, and danger error with icon + aria-describedby + role='alert'"
       );
 
       const fieldCleanHtml = renderToStaticMarkup(

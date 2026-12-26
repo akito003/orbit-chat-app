@@ -1,14 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { animate } from "animejs";
 import { prefersReducedMotion } from "../../lib/motion.js";
+import { useIsomorphicLayoutEffect } from "../../lib/useIsomorphicLayoutEffect.js";
 import { evaluatePasswordStrength } from "./passwordStrength.js";
 
 const LEVEL_META = {
-  0: { colorClass: "bg-surface-2", textClass: "text-muted" },
+  0: { colorClass: "bg-surface", textClass: "text-muted" },
   1: { colorClass: "bg-danger", textClass: "text-danger" },
-  2: { colorClass: "bg-amber-400", textClass: "text-amber-300" },
-  3: { colorClass: "bg-cyan", textClass: "text-cyan" },
-  4: { colorClass: "bg-acid", textClass: "text-acid" },
+  2: { colorClass: "bg-corona", textClass: "text-corona" },
+  3: { colorClass: "bg-violet", textClass: "text-violet-300" },
+  4: { colorClass: "bg-emerald-400", textClass: "text-emerald-300" },
 };
 
 const PasswordStrengthMeter = ({ password = "" }) => {
@@ -17,7 +18,7 @@ const PasswordStrengthMeter = ({ password = "" }) => {
   const barRef = useRef(null);
   const prevScoreRef = useRef(score);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const container = barRef.current;
     if (!container) return;
     if (prefersReducedMotion()) {
@@ -57,7 +58,7 @@ const PasswordStrengthMeter = ({ password = "" }) => {
             key={index}
             data-strength-segment={index}
             className={`h-1.5 rounded-full transition-colors duration-200 ${
-              index <= score ? meta.colorClass : "bg-surface-2"
+              index <= score ? meta.colorClass : "bg-surface"
             }`}
           />
         ))}

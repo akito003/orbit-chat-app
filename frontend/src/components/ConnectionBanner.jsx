@@ -21,7 +21,7 @@ const ConnectionBanner = () => {
     <div
       role="status"
       aria-live="polite"
-      className={`w-full border-b px-3 py-1.5 text-xs font-medium flex items-center justify-center gap-2 shrink-0 ${variantClasses}`}
+      className={`motion-enter-rise w-full border-b px-3 py-1.5 text-xs font-medium flex items-center justify-center gap-2 shrink-0 ${variantClasses}`}
     >
       {banner.variant === "offline" && <WifiOff className="w-3.5 h-3.5 shrink-0" />}
       {banner.variant === "reconnecting" && (

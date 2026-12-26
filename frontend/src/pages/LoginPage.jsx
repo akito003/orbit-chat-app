@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSignIn } from "@clerk/react/legacy";
 import { animate } from "animejs";
@@ -10,11 +10,12 @@ import {
   submitClientTrustCode,
 } from "../lib/clerkLoginFlow.js";
 import { prefersReducedMotion, staggerList } from "../lib/motion.js";
+import { useIsomorphicLayoutEffect } from "../lib/useIsomorphicLayoutEffect.js";
 import { APP_NAME } from "../lib/brand.js";
 import { AuthOtpStep, AuthShell } from "../components/auth/index.js";
 import GoogleIcon from "../components/GoogleIcon.jsx";
 import { Button, TextField } from "../components/ui/index.js";
-import { Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import toast from "react-hot-toast";
 
 const LoginPage = () => {
@@ -42,7 +43,7 @@ const LoginPage = () => {
   const navigate = useNavigate();
 
   // Staggered entrance animation for form fields on mount and step switch
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const card = formCardRef.current;
     if (!card) return;
     const items = card.querySelectorAll("[data-form-stagger]");
@@ -53,6 +54,7 @@ const LoginPage = () => {
       duration: 380,
       step: 55,
       start: 60,
+      reducedMotion: prefersReducedMotion(),
     });
 
     return () => {
@@ -335,8 +337,8 @@ const LoginPage = () => {
       {/* Form header */}
       <div className="space-y-1.5" data-form-stagger>
         {pendingVerification && (
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-cyan/30 bg-cyan/10 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-cyan mb-1">
-            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-violet/40 bg-violet/15 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-text mb-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
             <span>2FA · Email Code</span>
           </div>
         )}
@@ -395,11 +397,11 @@ const LoginPage = () => {
           </div>
 
           <div data-form-stagger className="relative flex items-center gap-3">
-            <div className="h-px flex-1 bg-line" />
+            <div className="h-px flex-1 bg-rim" />
             <span className="font-mono text-[11px] uppercase tracking-widest text-muted">
               or
             </span>
-            <div className="h-px flex-1 bg-line" />
+            <div className="h-px flex-1 bg-rim" />
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -450,10 +452,10 @@ const LoginPage = () => {
                       setFieldErrors((prev) => ({ ...prev, password: "" }));
                     }
                   }}
-                  className={`w-full min-h-[44px] rounded-xl bg-surface-2 pl-3.5 pr-12 py-2.5 text-sm text-text placeholder:text-muted/70 border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                  className={`w-full min-h-[44px] rounded-xl bg-surface pl-3.5 pr-12 py-2.5 text-sm text-text placeholder:text-muted/75 border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
                     fieldErrors.password
                       ? "border-danger focus-visible:outline-danger"
-                      : "border-line hover:border-text/25 focus-visible:outline-acid"
+                      : "border-rim hover:border-violet/40 focus-visible:outline-violet"
                   }`}
                 />
                 <button
@@ -461,7 +463,7 @@ const LoginPage = () => {
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   aria-pressed={showPassword}
-                  className="absolute right-0 top-0 flex h-full min-w-[44px] items-center justify-center rounded-r-xl text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-acid cursor-pointer"
+                  className="absolute right-0 top-0 flex h-full min-w-[44px] items-center justify-center rounded-r-xl text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet cursor-pointer"
                 >
                   {showPassword ? (
                     <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -474,9 +476,10 @@ const LoginPage = () => {
                 <p
                   id={passwordErrorId}
                   role="alert"
-                  className="text-xs font-medium text-danger"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-danger"
                 >
-                  {fieldErrors.password}
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{fieldErrors.password}</span>
                 </p>
               )}
             </div>
@@ -501,7 +504,7 @@ const LoginPage = () => {
           Don&apos;t have an account?{" "}
           <Link
             to="/signup"
-            className="inline-flex min-h-[44px] items-center font-medium text-acid hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid rounded-md px-1"
+            className="inline-flex min-h-[44px] items-center font-medium text-violet-300 hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet rounded-md px-1"
           >
             Create an account
           </Link>

@@ -60,7 +60,7 @@ const AuthOtpStep = ({
               type="button"
               onClick={onResend}
               disabled={isLoading || isResending}
-              className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-mono text-acid hover:underline disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid rounded-lg cursor-pointer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-mono text-violet-300 hover:text-text hover:underline disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet rounded-lg cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isResending ? "animate-spin" : ""}`}
@@ -77,7 +77,7 @@ const AuthOtpStep = ({
               type="button"
               onClick={onBack}
               disabled={isLoading || isResending}
-              className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-mono text-muted hover:text-text disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid rounded-lg cursor-pointer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-mono text-muted hover:text-text disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet rounded-lg cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{backLabel}</span>

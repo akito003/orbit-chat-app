@@ -293,7 +293,7 @@ const MessageInput = () => {
     <div className="p-3 w-full border-t border-zinc-800/80 bg-zinc-950/60 backdrop-blur-md">
       {/* Media preview */}
       {mediaPreview && (
-        <div className="mb-3 flex items-center gap-3">
+        <div className="motion-enter-rise mb-3 flex items-center gap-3">
           <div className="relative">
             {mediaType === "video" ? (
               <video
@@ -327,8 +327,13 @@ const MessageInput = () => {
               </div>
               <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-indigo-500 transition-all duration-150"
-                  style={{ width: `${uploadProgress}%` }}
+                  className="h-full w-full origin-left bg-indigo-500 transition-transform duration-150"
+                  style={{
+                    transform: `scaleX(${Math.min(
+                      100,
+                      Math.max(0, uploadProgress)
+                    ) / 100})`,
+                  }}
                 />
               </div>
             </div>
@@ -365,7 +370,7 @@ const MessageInput = () => {
 
               <button
                 type="button"
-                className={`p-2.5 rounded-xl border border-zinc-800 transition-colors ${
+                className={`p-2.5 rounded-xl border border-zinc-800 transition-[color,background-color,border-color,transform] duration-200 active:scale-95 ${
                   mediaPreview
                     ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
                     : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80"
@@ -381,7 +386,7 @@ const MessageInput = () => {
 
         <button
           type="submit"
-          className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md shadow-indigo-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+          className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md shadow-indigo-600/20 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,box-shadow,transform] duration-200 active:scale-95 disabled:active:scale-100"
           disabled={(!text.trim() && !mediaPreview) || isSending || (isAi && isAiLoading)}
           title="Send message"
         >

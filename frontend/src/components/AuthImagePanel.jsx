@@ -1,15 +1,16 @@
-import { useEffect, useRef } from "react";
-import { animate, createDrawable } from "animejs";
+import { useId, useRef } from "react";
+import { animate, createMotionPath } from "animejs";
 import {
   fadeAndRise,
   prefersReducedMotion,
   staggerList,
 } from "../lib/motion.js";
+import { useIsomorphicLayoutEffect } from "../lib/useIsomorphicLayoutEffect.js";
 import { APP_NAME } from "../lib/brand.js";
 import { CheckCheck } from "lucide-react";
 
-const PULSE_PATH =
-  "M0 44 H110 L132 44 L148 14 L168 74 L188 22 L206 54 L222 44 H320 L342 44 L356 26 L372 62 L386 44 H520";
+const ORBIT_ELLIPSE_PATH =
+  "M 30 70 a 150 42 0 1 0 300 0 a 150 42 0 1 0 -300 0";
 
 const AuthImagePanel = ({
   title = APP_NAME,
@@ -17,10 +18,12 @@ const AuthImagePanel = ({
   showSamples = true,
 }) => {
   const containerRef = useRef(null);
-  const pulsePathRef = useRef(null);
+  const orbitPathRef = useRef(null);
+  const orbitDotRef = useRef(null);
   const dotsRef = useRef(null);
+  const gradientId = useId();
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const root = containerRef.current;
     if (!root) return;
 
@@ -53,21 +56,22 @@ const AuthImagePanel = ({
       );
     }
 
-    // 2. Heartbeat / pulse line stroke-draw loop
-    const pathEl = pulsePathRef.current;
-    if (pathEl) {
+    // 2. Orbiting dot along the inline SVG ellipse path
+    const orbitPathEl = orbitPathRef.current;
+    const orbitDotEl = orbitDotRef.current;
+    if (orbitPathEl && orbitDotEl) {
       if (reduced) {
-        pathEl.style.strokeDashoffset = "0";
-        pathEl.style.opacity = "1";
+        orbitDotEl.setAttribute("transform", "translate(330 70)");
       } else {
-        const drawable = createDrawable(pathEl);
-        const loopAnim = animate(drawable, {
-          draw: ["0 0", "0 1", "1 1"],
-          duration: 2600,
-          ease: "inOutSine",
+        const motionPath = createMotionPath(orbitPathEl);
+        const orbitAnim = animate(orbitDotEl, {
+          translateX: motionPath.translateX,
+          translateY: motionPath.translateY,
+          duration: 5200,
+          ease: "linear",
           loop: true,
         });
-        cleanups.push(loopAnim);
+        cleanups.push(orbitAnim);
       }
     }
 
@@ -104,15 +108,18 @@ const AuthImagePanel = ({
     >
       {/* Wordmark & Mono Microcopy */}
       <div className="space-y-3" data-auth-reveal>
-        <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1">
-          <span className="h-2 w-2 rounded-full bg-acid" aria-hidden="true" />
+        <div className="inline-flex items-center gap-2 rounded-full border border-rim bg-surface/80 px-3 py-1">
+          <span className="h-2 w-2 rounded-full bg-crimson" aria-hidden="true" />
           <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
             Live Channel
           </span>
         </div>
 
-        <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-bold tracking-[-0.04em] leading-[0.95] text-text">
+        <h1 className="font-display lowercase text-5xl sm:text-6xl lg:text-7xl font-bold tracking-[-0.04em] leading-[0.95] text-text">
           {title}
+          <span className="text-corona" aria-hidden="true">
+            .
+          </span>
         </h1>
 
         <p className="font-mono text-xs sm:text-sm tracking-[0.06em] text-muted max-w-md">
@@ -120,33 +127,58 @@ const AuthImagePanel = ({
         </p>
       </div>
 
-      {/* Animated Heartbeat / Pulse Line */}
+      {/* Inline SVG Ellipse Orbit Motif */}
       <div
-        className="w-full max-w-lg rounded-2xl border border-line bg-surface/40 px-4 py-3 overflow-hidden"
+        className="w-full max-w-md rounded-2xl border border-rim bg-surface/50 px-4 py-3 overflow-hidden"
         data-auth-reveal
         aria-hidden="true"
       >
         <svg
-          viewBox="0 0 520 88"
-          className="w-full h-14 sm:h-16 overflow-visible"
+          viewBox="0 0 360 140"
+          className="w-full h-24 sm:h-28 overflow-visible"
           fill="none"
-          preserveAspectRatio="none"
+          data-orbit-motif
         >
-          <path
-            d={PULSE_PATH}
-            stroke="rgba(255,255,255,0.08)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            ref={pulsePathRef}
-            d={PULSE_PATH}
-            stroke="#D4FF00"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <defs>
+            <linearGradient
+              id={gradientId}
+              x1="0%"
+              y1="0%"
+              x2="100%"
+              y2="100%"
+            >
+              <stop offset="0%" stopColor="var(--color-crimson)" />
+              <stop offset="52%" stopColor="var(--color-violet-button)" />
+              <stop offset="100%" stopColor="var(--color-corona)" />
+            </linearGradient>
+          </defs>
+
+          <g transform="rotate(-10 180 70)">
+            <path
+              d={ORBIT_ELLIPSE_PATH}
+              stroke="var(--color-rim)"
+              strokeWidth="1.5"
+            />
+            <path
+              ref={orbitPathRef}
+              d={ORBIT_ELLIPSE_PATH}
+              stroke={`url(#${gradientId})`}
+              strokeWidth="2.25"
+              strokeLinecap="round"
+            />
+            <circle
+              cx="180"
+              cy="70"
+              r="7"
+              fill="var(--color-violet-button)"
+              opacity="0.35"
+            />
+            <circle cx="180" cy="70" r="3.5" fill="var(--color-text)" />
+            <g ref={orbitDotRef} transform="translate(330 70)" data-orbit-dot>
+              <circle r="8" fill="var(--color-corona)" opacity="0.22" />
+              <circle r="4.5" fill="var(--color-corona)" />
+            </g>
+          </g>
         </svg>
       </div>
 
@@ -159,7 +191,7 @@ const AuthImagePanel = ({
           {/* Bubble 1 (incoming, top of stack -> tight bottom-left corner) */}
           <div
             data-auth-bubble
-            className="self-start max-w-[85%] bg-surface-2 border border-line px-4 py-2.5 text-sm text-text rounded-t-[22px] rounded-br-[22px] rounded-bl-[6px]"
+            className="glass self-start max-w-[85%] px-4 py-2.5 text-sm text-text rounded-t-[22px] rounded-br-[22px] rounded-bl-[6px]"
           >
             Just landed. Ready for the voice check?
           </div>
@@ -167,37 +199,37 @@ const AuthImagePanel = ({
           {/* Bubble 2 (incoming, bottom of stack -> tight top-left corner) */}
           <div
             data-auth-bubble
-            className="self-start max-w-[85%] bg-surface-2 border border-line px-4 py-2.5 text-sm text-text rounded-tr-[22px] rounded-b-[22px] rounded-tl-[6px]"
+            className="glass self-start max-w-[85%] px-4 py-2.5 text-sm text-text rounded-tr-[22px] rounded-b-[22px] rounded-tl-[6px]"
           >
             Audio is crystal clear on this build.
           </div>
 
-          {/* Bubble 3 (outgoing accent bubble) */}
+          {/* Bubble 3 (outgoing deep violet tint bubble) */}
           <div
             data-auth-bubble
-            className="self-end mt-1 max-w-[85%] bg-acid text-obsidian px-4 py-2.5 text-sm font-medium rounded-t-[22px] rounded-bl-[22px] rounded-br-[6px] shadow-hard flex items-end gap-2"
+            className="self-end mt-1 max-w-[85%] bg-outgoing border border-violet/45 text-text px-4 py-2.5 text-sm font-medium rounded-t-[22px] rounded-bl-[22px] rounded-br-[6px] flex items-end gap-2"
           >
             <span>Jumping in now.</span>
-            <CheckCheck className="w-3.5 h-3.5 shrink-0 mb-0.5 text-obsidian/70" />
+            <CheckCheck className="w-3.5 h-3.5 shrink-0 mb-0.5 text-violet" />
           </div>
 
           {/* Typing indicator */}
           <div
             ref={dotsRef}
             data-auth-bubble
-            className="self-start mt-1 inline-flex items-center gap-1.5 rounded-[22px] rounded-tl-[6px] border border-line bg-surface px-3.5 py-2.5"
+            className="glass self-start mt-1 inline-flex items-center gap-1.5 rounded-[22px] rounded-tl-[6px] px-3.5 py-2.5"
           >
             <span
               data-typing-dot
-              className="h-1.5 w-1.5 rounded-full bg-cyan"
+              className="h-1.5 w-1.5 rounded-full bg-violet"
             />
             <span
               data-typing-dot
-              className="h-1.5 w-1.5 rounded-full bg-cyan"
+              className="h-1.5 w-1.5 rounded-full bg-violet"
             />
             <span
               data-typing-dot
-              className="h-1.5 w-1.5 rounded-full bg-cyan"
+              className="h-1.5 w-1.5 rounded-full bg-violet"
             />
             <span className="ml-1 font-mono text-[10px] uppercase tracking-wider text-muted">
               typing

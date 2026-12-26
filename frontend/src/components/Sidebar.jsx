@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { animate } from "animejs";
 import { sortUsersByActivity, useChatStore } from "../store/useChatStore.js";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
 import { SidebarSkeleton } from "./SkeletonLoader.jsx";
 import {
   Check,
@@ -85,9 +87,10 @@ const ConversationRow = ({
   <button
     type="button"
     onClick={() => onSelect(user)}
-    className={`w-full p-2.5 sm:p-3 flex items-center gap-3 transition-colors relative text-left group cursor-pointer ${
+    data-conversation-row={user._id}
+    className={`motion-row-enter w-full p-2.5 sm:p-3 flex items-center gap-3 transition-colors duration-200 relative text-left group cursor-pointer active:scale-[0.99] ${
       isSelected
-        ? "bg-zinc-800/80 border-r-2 border-indigo-500"
+        ? "bg-zinc-800/80"
         : "hover:bg-zinc-900/60"
     }`}
     title={user.fullName}
@@ -108,7 +111,7 @@ const ConversationRow = ({
         <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 rounded-full ring-2 ring-zinc-950" />
       )}
       {unreadCount > 0 && (
-        <span className="hidden md:flex lg:hidden absolute -top-1 -right-1 min-w-4 h-4 px-1 items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[9px] shadow-sm">
+        <span className="motion-badge-enter hidden md:flex lg:hidden absolute -top-1 -right-1 min-w-4 h-4 px-1 items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[9px] shadow-sm">
           {unreadCount > 9 ? "9+" : unreadCount}
         </span>
       )}
@@ -144,12 +147,19 @@ const ConversationRow = ({
         </p>
 
         {unreadCount > 0 && (
-          <span className="shrink-0 min-w-5 h-5 px-1.5 flex items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[10px] shadow-sm">
+          <span className="motion-badge-enter shrink-0 min-w-5 h-5 px-1.5 flex items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[10px] shadow-sm">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
       </div>
     </div>
+
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute right-0 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-indigo-500 transition-opacity duration-200 ${
+        isSelected ? "opacity-100" : "opacity-0"
+      }`}
+    />
   </button>
 );
 
@@ -178,6 +188,10 @@ const Sidebar = () => {
   const [isDiscoverOpen, setIsDiscoverOpen] = useState(false);
   const [isRequestsOpen, setIsRequestsOpen] = useState(false);
   const [isRequestsExpanded, setIsRequestsExpanded] = useState(true);
+  const scrollAreaRef = useRef(null);
+  const previousRowsRef = useRef(new Map());
+  const flipAnimationsRef = useRef(new Map());
+  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     getUsers();
@@ -217,6 +231,69 @@ const Sidebar = () => {
     };
   }, [users, friends, onlineUsers, showOnlineOnly, searchQuery]);
 
+  const conversationRowSignature = `${friendsList
+    .map((friend) => friend._id)
+    .join("|")}::${dmOnlyConversations.map((user) => user._id).join("|")}`;
+
+  useLayoutEffect(() => {
+    const container = scrollAreaRef.current;
+    if (!container) return;
+
+    const rows = Array.from(
+      container.querySelectorAll("[data-conversation-row]")
+    );
+    const nextPositions = new Map();
+    for (const row of rows) {
+      nextPositions.set(row.dataset.conversationRow, {
+        top: row.offsetTop,
+        visible: row.offsetWidth > 0,
+      });
+    }
+
+    if (reducedMotion) {
+      for (const animation of flipAnimationsRef.current.values()) {
+        animation?.revert?.();
+      }
+      flipAnimationsRef.current.clear();
+    } else {
+      for (const row of rows) {
+        const id = row.dataset.conversationRow;
+        const previous = previousRowsRef.current.get(id);
+        const next = nextPositions.get(id);
+        if (!previous?.visible || !next?.visible) continue;
+
+        const deltaY = previous.top - next.top;
+        if (Math.abs(deltaY) < 0.5) continue;
+
+        flipAnimationsRef.current.get(id)?.revert?.();
+        const animation = animate(row, {
+          translateY: [deltaY, 0],
+          duration: 280,
+          ease: "outQuart",
+          onComplete: () => {
+            if (flipAnimationsRef.current.get(id) === animation) {
+              flipAnimationsRef.current.delete(id);
+              row.style.transform = "";
+            }
+          },
+        });
+        flipAnimationsRef.current.set(id, animation);
+      }
+    }
+
+    previousRowsRef.current = nextPositions;
+  }, [conversationRowSignature, reducedMotion]);
+
+  useEffect(() => {
+    const animations = flipAnimationsRef.current;
+    return () => {
+      for (const animation of animations.values()) {
+        animation?.cancel?.();
+      }
+      animations.clear();
+    };
+  }, []);
+
   if (isUsersLoading && isFriendsLoading && friends.length === 0 && users.length === 0) {
     return <SidebarSkeleton />;
   }
@@ -244,7 +321,7 @@ const Sidebar = () => {
             >
               <UserCheck className="w-4 h-4" />
               {incomingRequests.length > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[9px]">
+                <span className="motion-badge-enter absolute -top-1 -right-1 min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-indigo-600 text-white font-bold text-[9px]">
                   {incomingRequests.length > 9 ? "9+" : incomingRequests.length}
                 </span>
               )}
@@ -291,13 +368,17 @@ const Sidebar = () => {
       </div>
 
       {/* Scrollable Sections */}
-      <div className="overflow-y-auto w-full py-2 flex-1 scrollbar-thin scrollbar-thumb-zinc-800">
+      <div
+        ref={scrollAreaRef}
+        className="overflow-y-auto w-full py-2 flex-1 scrollbar-thin scrollbar-thumb-zinc-800"
+      >
         {/* Tuesday AI Companion (separate section) */}
         <div className="px-2 mb-2">
           <button
             type="button"
             onClick={() => setSelectedUser(TUESDAY_USER)}
-            className={`w-full p-2.5 rounded-xl flex items-center gap-3 transition-all relative text-left group cursor-pointer ${
+            data-conversation-row={TUESDAY_USER._id}
+            className={`motion-row-enter w-full p-2.5 rounded-xl flex items-center gap-3 transition-all relative text-left group cursor-pointer active:scale-[0.99] ${
               selectedUser?._id === TUESDAY_USER._id
                 ? "bg-violet-950/40 border border-violet-500/40 shadow-lg shadow-violet-950/20"
                 : "hover:bg-zinc-900/70 border border-transparent"
@@ -420,6 +501,8 @@ const Sidebar = () => {
             <button
               type="button"
               onClick={() => setIsRequestsExpanded((prev) => !prev)}
+              aria-expanded={isRequestsExpanded}
+              aria-controls="sidebar-friend-requests"
               className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
             >
               {isRequestsExpanded ? (
@@ -429,7 +512,7 @@ const Sidebar = () => {
               )}
               <span>Friend Requests</span>
               {incomingRequests.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[9px] font-bold">
+                <span className="motion-badge-enter px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[9px] font-bold">
                   {incomingRequests.length}
                 </span>
               )}
@@ -443,15 +526,22 @@ const Sidebar = () => {
             </button>
           </div>
 
-          {isRequestsExpanded && (
-            <div className="px-2 space-y-1.5">
-              {totalPendingRequests === 0 ? (
+          <div
+            id="sidebar-friend-requests"
+            className="motion-collapse px-2"
+            data-open={isRequestsExpanded ? "true" : "false"}
+            aria-hidden={!isRequestsExpanded}
+            inert={!isRequestsExpanded}
+          >
+            <div className="motion-collapse__inner">
+              <div className="space-y-1.5">
+                {totalPendingRequests === 0 ? (
                 <p className="px-2 py-2 text-[11px] text-zinc-600">
                   No pending requests
                 </p>
-              ) : (
-                <>
-                  {incomingRequests.map((req) => {
+                ) : (
+                  <>
+                    {incomingRequests.map((req) => {
                     const reqId = req.requestId || req._id;
                     const user = req.user || {};
                     const isBusy = Boolean(actionLoading[`respond:${reqId}`]);
@@ -505,7 +595,7 @@ const Sidebar = () => {
                     );
                   })}
 
-                  {outgoingRequests.map((req) => {
+                    {outgoingRequests.map((req) => {
                     const reqId = req.requestId || req._id;
                     const user = req.user || {};
                     const isBusy = Boolean(actionLoading[`cancel:${user._id}`]);
@@ -547,10 +637,11 @@ const Sidebar = () => {
                       </div>
                     );
                   })}
-                </>
-              )}
+                  </>
+                )}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
@@ -568,4 +659,3 @@ const Sidebar = () => {
 };
 
 export default Sidebar;
-

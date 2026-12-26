@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { AlertCircle } from "lucide-react";
 
 const TextField = ({
   id,
@@ -46,10 +47,10 @@ const TextField = ({
         disabled={disabled}
         aria-invalid={hasError ? "true" : undefined}
         aria-describedby={describedBy}
-        className={`w-full rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm text-text placeholder:text-muted/70 border transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 ${
+        className={`w-full rounded-xl bg-surface px-3.5 py-2.5 text-sm text-text placeholder:text-muted/75 border transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 ${
           hasError
             ? "border-danger focus-visible:outline-danger"
-            : "border-line hover:border-text/25 focus-visible:outline-acid"
+            : "border-rim hover:border-violet/40 focus-visible:outline-violet"
         } ${inputClassName}`.trim()}
         {...props}
       />
@@ -61,8 +62,13 @@ const TextField = ({
       )}
 
       {error && (
-        <p id={errorId} role="alert" className="text-xs font-medium text-danger">
-          {error}
+        <p
+          id={errorId}
+          role="alert"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-danger"
+        >
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </p>
       )}
     </div>

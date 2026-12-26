@@ -77,7 +77,7 @@ const CallScreen = () => {
 
     return (
       <div
-        className={`fixed inset-0 z-50 flex flex-col justify-between ${
+        className={`motion-overlay-enter fixed inset-0 z-50 flex flex-col justify-between ${
           showRemoteVideoBackdrop ? "bg-transparent" : "bg-zinc-950"
         }`}
         role="dialog"
@@ -233,12 +233,12 @@ const CallScreen = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/90 backdrop-blur-md p-4"
+      className="motion-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/90 backdrop-blur-md p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="active-call-title"
     >
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/95 p-8 shadow-2xl text-center space-y-6">
+      <div className="motion-panel-enter w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/95 p-8 shadow-2xl text-center space-y-6">
         <div className="relative mx-auto w-24 h-24 flex items-center justify-center">
           {(status === CALL_STATES.OUTGOING_RINGING ||
             status === CALL_STATES.CONNECTING) && (

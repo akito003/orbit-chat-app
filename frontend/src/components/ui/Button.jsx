@@ -2,11 +2,11 @@ import Spinner from "./Spinner.jsx";
 
 const VARIANT_CLASSES = {
   primary:
-    "bg-acid text-obsidian border border-obsidian shadow-hard hover:brightness-95 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-acid",
+    "bg-violet-button text-white border border-rim shadow-hard hover:brightness-110 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-violet",
   ghost:
-    "bg-transparent text-text border border-line hover:bg-surface-2 hover:border-text/25 focus-visible:outline-acid",
+    "bg-transparent text-text border border-rim hover:bg-surface hover:border-violet/45 focus-visible:outline-violet",
   danger:
-    "bg-danger text-obsidian border border-obsidian shadow-hard hover:brightness-95 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-danger",
+    "bg-danger text-void border border-danger shadow-hard hover:brightness-110 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none focus-visible:outline-danger",
 };
 
 const SIZE_CLASSES = {

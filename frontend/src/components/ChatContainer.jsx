@@ -6,13 +6,15 @@ import { useFriendStore } from "../store/useFriendStore.js";
 import ChatHeader from "./ChatHeader.jsx";
 import MessageInput from "./MessageInput.jsx";
 import MessageBubble from "./MessageBubble.jsx";
+import TypingIndicator from "./TypingIndicator.jsx";
 import { MessageSkeleton } from "./SkeletonLoader.jsx";
 import { formatDate } from "../lib/utils.js";
+import { prefersReducedMotion } from "../lib/motion.js";
 import {
   coordinateInitialPositionAndVisibility,
   createSeenVisibilityController,
 } from "../lib/seenVisibilityController.js";
-import { MessageSquareDashed, Sparkles } from "lucide-react";
+import { MessageSquareDashed } from "lucide-react";
 
 const ChatContainer = () => {
   const {
@@ -41,6 +43,7 @@ const ChatContainer = () => {
   const initialPositionedConversationRef = useRef(null);
   const pendingPrependRestoreRef = useRef(null);
   const latestLastIdRef = useRef(null);
+  const shouldStickToBottomRef = useRef(true);
   const prevScrollMetaRef = useRef({
     conversationId: null,
     lastId: null,
@@ -61,8 +64,13 @@ const ChatContainer = () => {
 
   const handleScroll = useCallback(() => {
     const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const distanceFromBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight;
+    shouldStickToBottomRef.current = distanceFromBottom <= 96;
+
     if (
-      !container ||
       isAi ||
       isLoading ||
       isLoadingOlderMessages ||
@@ -153,6 +161,7 @@ const ChatContainer = () => {
 
     if (isLoading || !selectedUser?._id) {
       initialPositionedConversationRef.current = null;
+      shouldStickToBottomRef.current = true;
       controller.setConversation(null, null, { isAi: true });
       return;
     }
@@ -161,6 +170,7 @@ const ChatContainer = () => {
       if (scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
       }
+      shouldStickToBottomRef.current = true;
       initialPositionedConversationRef.current = selectedUser._id;
       prevScrollMetaRef.current = {
         conversationId: selectedUser._id,
@@ -178,6 +188,7 @@ const ChatContainer = () => {
       isAi: false,
       controller,
       onPositioned: (convId) => {
+        shouldStickToBottomRef.current = true;
         initialPositionedConversationRef.current = convId;
         prevScrollMetaRef.current = {
           conversationId: convId,
@@ -251,6 +262,9 @@ const ChatContainer = () => {
 
     const isSameConv = prev.conversationId === selectedUser._id;
     const appendedAtBottom = isSameConv && lastId !== null && lastId !== prev.lastId;
+    const lastMessageIsOwn = isAi
+      ? lastMsg?.role === "user"
+      : Boolean(lastMsg?.senderId && lastMsg.senderId === authUser?._id);
     const typingStarted =
       isSameConv &&
       ((isAiLoading && !prev.isAiLoading) || (isRecipientTyping && !prev.isRecipientTyping));
@@ -262,10 +276,31 @@ const ChatContainer = () => {
       isRecipientTyping,
     };
 
-    if ((appendedAtBottom || typingStarted) && messageEndRef.current) {
-      messageEndRef.current.scrollIntoView({ behavior: "smooth" });
+    const shouldScrollForAppend =
+      appendedAtBottom &&
+      (lastMessageIsOwn || shouldStickToBottomRef.current);
+    const shouldScrollForTyping =
+      typingStarted && shouldStickToBottomRef.current;
+
+    if (shouldScrollForAppend || shouldScrollForTyping) {
+      const container = scrollContainerRef.current;
+      const behavior = prefersReducedMotion() ? "auto" : "smooth";
+      if (container && typeof container.scrollTo === "function") {
+        container.scrollTo({ top: container.scrollHeight, behavior });
+      } else {
+        messageEndRef.current?.scrollIntoView({ behavior });
+      }
+      shouldStickToBottomRef.current = true;
     }
-  }, [activeMessages, isAiLoading, isRecipientTyping, isLoading, selectedUser?._id]);
+  }, [
+    activeMessages,
+    authUser?._id,
+    isAi,
+    isAiLoading,
+    isRecipientTyping,
+    isLoading,
+    selectedUser?._id,
+  ]);
 
   if (isLoading) {
     return (
@@ -286,6 +321,7 @@ const ChatContainer = () => {
 
       <div
         ref={scrollContainerRef}
+        data-chat-scroll
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-thin scrollbar-thumb-zinc-800"
       >
@@ -334,6 +370,7 @@ const ChatContainer = () => {
                   message={message}
                   isOwn={isOwn}
                   selectedUser={selectedUser}
+                  animateOnMount={idx === activeMessages.length - 1}
                   onRegisterVisibility={
                     !isAi && !isOwn && message.type !== "call"
                       ? registerMessageVisibility
@@ -345,46 +382,16 @@ const ChatContainer = () => {
           })
         )}
 
-        {/* Tuesday loading / typing indicator */}
-        {isAi && isAiLoading && (
-          <div className="flex items-center gap-2.5 mb-3">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-violet-600 via-indigo-600 to-fuchsia-500 flex items-center justify-center shadow-sm shrink-0">
-              <Sparkles className="w-3.5 h-3.5 text-white" />
-            </div>
-            <div className="px-4 py-2.5 rounded-2xl bg-zinc-800/80 border border-violet-500/20 text-xs text-zinc-400 flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" />
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce [animation-delay:0.2s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce [animation-delay:0.4s]" />
-              <span className="ml-1 text-zinc-400 text-xs">
-                Tuesday is typing...
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* User typing indicator */}
-        {isRecipientTyping && (
-          <div className="flex items-center gap-2.5 mb-3">
-            <div className="shrink-0">
-              {selectedUser.profilePic ? (
-                <img
-                  src={selectedUser.profilePic}
-                  alt={selectedUser.fullName}
-                  className="w-7 h-7 rounded-full object-cover border border-zinc-800"
-                />
-              ) : (
-                <div className="w-7 h-7 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/20 flex items-center justify-center font-bold text-xs">
-                  {selectedUser.fullName?.charAt(0)?.toUpperCase() || "U"}
-                </div>
-              )}
-            </div>
-            <div className="px-4 py-2.5 rounded-2xl bg-zinc-800/80 border border-zinc-700/40 text-xs text-zinc-400 flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" />
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce [animation-delay:0.2s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce [animation-delay:0.4s]" />
-            </div>
-          </div>
-        )}
+        <TypingIndicator
+          show={Boolean(isAi && isAiLoading)}
+          variant="ai"
+          user={selectedUser}
+        />
+        <TypingIndicator
+          show={isRecipientTyping}
+          variant="friend"
+          user={selectedUser}
+        />
 
         <div ref={messageEndRef} />
       </div>

@@ -1,9 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { animate } from "animejs";
+import { usePrefersReducedMotion } from "../lib/useMediaQuery.js";
+
+const OPEN_DURATION = 220;
+const CLOSE_DURATION = 180;
 
 /**
  * Accessible wrapper around the native HTML <dialog> modal element.
- * Handles top-layer presentation via showModal(), Esc/back-gesture dismissal,
- * light dismiss (`closedby="any"` + fallback), and scroll-chaining prevention.
+ * Handles top-layer presentation, animated enter/exit, Esc/back-gesture and
+ * outside-click dismissal, focus containment, and scroll-chaining prevention.
  */
 const ModalDialog = ({
   isOpen,
@@ -13,69 +18,166 @@ const ModalDialog = ({
   children,
 }) => {
   const dialogRef = useRef(null);
+  const panelRef = useRef(null);
+  const openAnimationRef = useRef(null);
+  const closeAnimationRef = useRef(null);
+  const pressedOutsideRef = useRef(false);
+  const suppressNativeCloseRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
+  const onCloseRef = useRef(onClose);
+  const reducedMotion = usePrefersReducedMotion();
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const resetPanelStyles = useCallback(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    panel.style.opacity = "";
+    panel.style.transform = "";
+  }, []);
+
+  const closeDialogNow = useCallback(() => {
+    const dialog = dialogRef.current;
+    closeAnimationRef.current = null;
+
+    if (dialog?.open) {
+      suppressNativeCloseRef.current = true;
+      dialog.close();
+    }
+    if (dialog) {
+      dialog.dataset.motionState = "closed";
+    }
+    resetPanelStyles();
+  }, [resetPanelStyles]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
+    const panel = panelRef.current;
+    if (!dialog || !panel) return;
+
+    openAnimationRef.current?.cancel?.();
+    openAnimationRef.current = null;
 
     if (isOpen) {
+      closeAnimationRef.current?.cancel?.();
+      closeAnimationRef.current = null;
+
       if (!dialog.open && typeof dialog.showModal === "function") {
         dialog.showModal();
       }
-    } else if (dialog.open && typeof dialog.close === "function") {
-      dialog.close();
-    }
-  }, [isOpen]);
+      dialog.dataset.motionState = "open";
 
-  // Fallback light-dismiss for browsers without native HTMLDialogElement `closedBy` support
+      if (reducedMotion) {
+        resetPanelStyles();
+      } else {
+        openAnimationRef.current = animate(panel, {
+          opacity: [0, 1],
+          translateY: [10, 0],
+          scale: [0.985, 1],
+          duration: OPEN_DURATION,
+          ease: "outQuart",
+        });
+      }
+      return;
+    }
+
+    if (!dialog.open) {
+      dialog.dataset.motionState = "closed";
+      return;
+    }
+
+    dialog.dataset.motionState = "closing";
+
+    if (reducedMotion) {
+      closeDialogNow();
+      return;
+    }
+
+    const closingAnimation = animate(panel, {
+      opacity: 0,
+      translateY: 8,
+      scale: 0.985,
+      duration: CLOSE_DURATION,
+      ease: "inQuad",
+      onComplete: () => {
+        if (closeAnimationRef.current !== closingAnimation) return;
+        if (isOpenRef.current) return;
+        closeDialogNow();
+      },
+    });
+    closeAnimationRef.current = closingAnimation;
+  }, [closeDialogNow, isOpen, reducedMotion, resetPanelStyles]);
+
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-
-    let pressedOutside = false;
-    const isOutside = (event) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        event.clientX < rect.left ||
-        event.clientX > rect.right ||
-        event.clientY < rect.top ||
-        event.clientY > rect.bottom
-      );
-    };
-
-    const handlePointerDown = (event) => {
-      pressedOutside = event.target === dialog && isOutside(event);
-    };
-
-    const handlePointerUp = (event) => {
-      if (pressedOutside && event.target === dialog && isOutside(event)) {
+    return () => {
+      openAnimationRef.current?.cancel?.();
+      closeAnimationRef.current?.cancel?.();
+      if (dialog?.open) {
+        suppressNativeCloseRef.current = true;
         dialog.close();
       }
-      pressedOutside = false;
-    };
-
-    dialog.addEventListener("pointerdown", handlePointerDown);
-    dialog.addEventListener("pointerup", handlePointerUp);
-    return () => {
-      dialog.removeEventListener("pointerdown", handlePointerDown);
-      dialog.removeEventListener("pointerup", handlePointerUp);
     };
   }, []);
+
+  const requestClose = useCallback(() => {
+    onCloseRef.current?.();
+  }, []);
+
+  const isOutsideDialog = (event) => {
+    const dialog = dialogRef.current;
+    if (!dialog || event.target !== dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    );
+  };
+
+  const handlePointerDown = (event) => {
+    pressedOutsideRef.current = isOutsideDialog(event);
+  };
+
+  const handlePointerUp = (event) => {
+    if (pressedOutsideRef.current && isOutsideDialog(event)) {
+      requestClose();
+    }
+    pressedOutsideRef.current = false;
+  };
+
+  const handleNativeClose = () => {
+    if (suppressNativeCloseRef.current) {
+      suppressNativeCloseRef.current = false;
+      return;
+    }
+    requestClose();
+  };
 
   return (
     <dialog
       ref={dialogRef}
-      closedby="any"
+      closedby="none"
       aria-labelledby={labelledBy}
-      onClose={() => {
-        if (dialogRef.current) {
-          dialogRef.current.returnValue = "";
-        }
-        onClose?.();
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
       }}
+      onClose={handleNativeClose}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
       className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 border-0 text-zinc-100 focus:outline-none`}
     >
-      {isOpen ? children : null}
+      <div ref={panelRef} className="w-full">
+        {children}
+      </div>
     </dialog>
   );
 };

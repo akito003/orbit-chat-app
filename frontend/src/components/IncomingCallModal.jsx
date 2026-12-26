@@ -27,12 +27,12 @@ const IncomingCallModal = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="motion-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="incoming-call-title"
     >
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl text-center space-y-5">
+      <div className="motion-panel-enter w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl text-center space-y-5">
         <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
           <span className="absolute inset-0 rounded-full bg-emerald-500/20 animate-ping" />
           {peer.profilePic ? (

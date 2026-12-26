@@ -1,17 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  /* Orbit / Pulse redesign palette */
-  --color-obsidian: #0a0a0f;
-  --color-surface: #12121a;
-  --color-surface-2: #1a1a26;
-  --color-line: rgba(255, 255, 255, 0.1);
-  --color-text: #ededf5;
-  --color-muted: #a8a8bc;
-  --color-acid: #d4ff00;
+  /* Orbit — Eclipse redesign palette */
+  --color-void: #07060b;
+  --color-surface: #100e18;
   --color-violet: #8b5cf6;
-  --color-cyan: #22d3ee;
-  --color-danger: #ff5c7a;
+  --color-violet-button: #7c3aed;
+  --color-crimson: #ff2e54;
+  --color-corona: #ffb020;
+  --color-text: #f3f1f8;
+  --color-muted: #958da8;
+  --color-rim: rgba(255, 255, 255, 0.08);
+  --color-danger: #ef4444;
+  --color-outgoing: #1d1536;
 
   /* Self-hosted variable fonts (@fontsource-variable) */
   --font-display: "Space Grotesk Variable", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -21,26 +22,38 @@
   /* Chat bubble radii */
   --radius-bubble: 22px;
   --radius-bubble-tight: 6px;
+
+  /* Eclipse gradient (live states & active rings only) */
+  --eclipse-gradient: linear-gradient(135deg, #ff2e54, #7c3aed, #ffb020);
 }
 
 @utility glass {
-  background-color: rgba(18, 18, 26, 0.72);
-  border: 1px solid var(--color-line);
+  background-color: rgba(22, 18, 34, 0.72);
+  border: 1px solid var(--color-rim);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
 
 @utility shadow-hard {
-  box-shadow: 3px 3px 0 0 #0a0a0f;
+  box-shadow: 3px 3px 0 0 var(--color-corona);
 }
 
-@utility shadow-hard-acid {
-  box-shadow: 3px 3px 0 0 var(--color-acid);
+@utility eclipse-ring {
+  background-image: var(--eclipse-gradient);
 }
 
 :root {
   --color-primary: #6366f1;
   --color-primary-dark: #4f46e5;
+
+  /* Shared motion scale. Keep JS timing close to these values. */
+  --motion-duration-fast: 140ms;
+  --motion-duration-base: 220ms;
+  --motion-duration-exit: 180ms;
+  --motion-duration-slow: 320ms;
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --motion-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 * {
@@ -179,5 +192,211 @@ progress.orbit-spinner:indeterminate {
   to {
     --arc-start: 360deg;
     --arc-end: 380deg;
+  }
+}
+
+/* Shared UI motion primitives */
+.motion-enter-rise {
+  animation: orbit-enter-rise var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+.motion-message-enter {
+  animation: orbit-message-enter 280ms var(--motion-ease-out) backwards;
+}
+
+.motion-row-enter {
+  animation: orbit-fade-in var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+.motion-badge-enter {
+  animation: orbit-badge-in 240ms var(--motion-ease-spring) backwards;
+}
+
+.motion-panel-enter {
+  animation: orbit-panel-in var(--motion-duration-slow) var(--motion-ease-out) backwards;
+}
+
+.motion-page-enter {
+  animation: orbit-page-in var(--motion-duration-slow) var(--motion-ease-out) backwards;
+}
+
+.motion-overlay-enter {
+  animation: orbit-fade-in var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+.motion-float {
+  animation: orbit-float 3.2s ease-in-out infinite;
+}
+
+.motion-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--motion-duration-base) var(--motion-ease-out),
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    visibility 0s linear var(--motion-duration-base);
+}
+
+.motion-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--motion-duration-base) var(--motion-ease-out),
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    visibility 0s linear 0s;
+}
+
+.motion-collapse__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.typing-dot {
+  animation: orbit-typing-dot 1s var(--motion-ease-out) infinite;
+}
+
+.typing-dot:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.typing-dot:nth-child(3) {
+  animation-delay: 240ms;
+}
+
+.motion-collapse[data-open="false"] .typing-dot {
+  animation-play-state: paused;
+}
+
+dialog[data-motion-state="open"]::backdrop {
+  animation: orbit-backdrop-in var(--motion-duration-base) var(--motion-ease-out) backwards;
+}
+
+dialog[data-motion-state="closing"]::backdrop {
+  animation: orbit-backdrop-out var(--motion-duration-exit) var(--motion-ease-in) both;
+}
+
+@keyframes orbit-enter-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes orbit-message-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes orbit-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes orbit-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes orbit-page-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes orbit-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+    transform: translate3d(0, 0, 0);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes orbit-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes orbit-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes orbit-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Global fallback for imperative and Tailwind-provided motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 }

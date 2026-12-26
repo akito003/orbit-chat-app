@@ -48,7 +48,12 @@ const CALL_TONE_CLASSES = {
   muted: "text-zinc-300 border-zinc-700/60 bg-zinc-900/80",
 };
 
-const CallMessageBubble = ({ message, isOwn, selectedUser }) => {
+const CallMessageBubble = ({
+  message,
+  isOwn,
+  selectedUser,
+  animateOnMount = false,
+}) => {
   const onlineUsers = useAuthStore((s) => s.onlineUsers);
   const friends = useFriendStore((s) => s.friends);
   const callStatus = useCallStore((s) => s.status);
@@ -73,7 +78,12 @@ const CallMessageBubble = ({ message, isOwn, selectedUser }) => {
   };
 
   return (
-    <div className="flex justify-center my-3" data-message-type="call">
+    <div
+      className={`flex justify-center my-3 ${
+        animateOnMount ? "motion-message-enter" : ""
+      }`.trim()}
+      data-message-type="call"
+    >
       <div
         className={`inline-flex items-center gap-3 px-3.5 py-2 rounded-2xl border shadow-sm ${
           CALL_TONE_CLASSES[tone] || CALL_TONE_CLASSES.default
@@ -122,7 +132,13 @@ const CallMessageBubble = ({ message, isOwn, selectedUser }) => {
   );
 };
 
-const MessageBubble = ({ message, isOwn, selectedUser, onRegisterVisibility }) => {
+const MessageBubble = ({
+  message,
+  isOwn,
+  selectedUser,
+  onRegisterVisibility,
+  animateOnMount = false,
+}) => {
   const bubbleRef = useRef(null);
   const callEntry = isCallMessage(message);
   const textContent = message?.content || message?.text || "";
@@ -152,6 +168,7 @@ const MessageBubble = ({ message, isOwn, selectedUser, onRegisterVisibility }) =
         message={message}
         isOwn={isOwn}
         selectedUser={selectedUser}
+        animateOnMount={animateOnMount}
       />
     );
   }
@@ -159,9 +176,12 @@ const MessageBubble = ({ message, isOwn, selectedUser, onRegisterVisibility }) =
   return (
     <div
       ref={bubbleRef}
+      data-message-id={message?._id || undefined}
       className={`flex items-end gap-2.5 mb-3 ${
+        animateOnMount ? "motion-message-enter" : ""
+      } ${
         isOwn ? "justify-end" : "justify-start"
-      }`}
+      }`.trim()}
     >
       {/* Received avatar */}
       {!isOwn && (

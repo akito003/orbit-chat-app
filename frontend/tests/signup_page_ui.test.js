@@ -148,11 +148,12 @@ async function runTests() {
     );
 
     assert(
-      html.includes("bg-acid") &&
-        html.includes("shadow-[4px_4px_0_0_#8B5CF6]") &&
+      html.includes("bg-violet-button") &&
+        html.includes("text-white") &&
+        html.includes("shadow-hard") &&
         html.includes("Already on Orbit?") &&
         html.includes("Sign in"),
-      "Create account uses acid fill with 4px 4px 0 violet hard shadow and links to /login"
+      "Create account uses violet-button fill with white text and corona hard shadow, and links to /login"
     );
 
     // 2. Password strength meter heuristic & live region

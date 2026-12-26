@@ -42,7 +42,7 @@ const ProfilePage = () => {
   const displayEmail = clerkUser?.primaryEmailAddress?.emailAddress || authUser?.email || "";
 
   return (
-    <div className="min-h-screen pt-20 pb-10 px-4 bg-zinc-950">
+    <div className="motion-page-enter min-h-dvh pt-20 pb-10 px-4 bg-zinc-950">
       <div className="max-w-2xl mx-auto space-y-6">
         {/* Top bar with back button */}
         <div className="flex items-center gap-3 mb-2">

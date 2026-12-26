@@ -13,11 +13,17 @@ const AuthShell = ({
   children,
 }) => {
   return (
-    <div className="relative min-h-dvh w-full bg-obsidian text-text overflow-x-hidden pt-16">
+    <div className="relative min-h-dvh w-full bg-void text-text overflow-x-hidden pt-16">
       {/* Single soft violet glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_24%_32%,rgba(139,92,246,0.22),transparent_58%)]"
+      />
+
+      {/* Very small subtle crimson glow in one corner */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_94%_92%,rgba(255,46,84,0.12),transparent_26%)]"
       />
 
       {/* Subtle inline SVG grain texture */}

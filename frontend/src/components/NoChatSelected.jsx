@@ -3,12 +3,12 @@ import { APP_NAME } from "../lib/brand.js";
 
 const NoChatSelected = () => {
   return (
-    <div className="w-full flex-1 flex flex-col items-center justify-center p-16 bg-zinc-950/20">
+    <div className="motion-page-enter w-full flex-1 flex flex-col items-center justify-center p-16 bg-zinc-950/20">
       <div className="max-w-md text-center space-y-5">
         {/* Icon display */}
         <div className="flex justify-center gap-4 mb-4">
           <div className="relative">
-            <div className="w-16 h-16 rounded-2xl bg-indigo-600/10 border border-indigo-500/20 flex items-center justify-center animate-bounce shadow-xl shadow-indigo-500/5">
+            <div className="motion-float w-16 h-16 rounded-2xl bg-indigo-600/10 border border-indigo-500/20 flex items-center justify-center shadow-xl shadow-indigo-500/5">
               <Zap className="w-8 h-8 text-indigo-400 fill-indigo-400/20" />
             </div>
           </div>
