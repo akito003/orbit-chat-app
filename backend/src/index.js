@@ -11,7 +11,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { clerkMiddleware } from "@clerk/express";
 
-import { connectDB } from "./lib/db.js";
+import { buildHealthPayload, connectDB } from "./lib/db.js";
 import { app, callManager, io, server } from "./lib/socket.js";
 import { createGracefulShutdown } from "./lib/shutdown.js";
 import {
@@ -66,11 +66,8 @@ app.use(
 
 // Health endpoint before auth middleware for Docker / Render probes
 app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    status: "ok",
-    uptime: process.uptime(),
-    db: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
-  });
+  const { statusCode, body } = buildHealthPayload();
+  res.status(statusCode).json(body);
 });
 
 // Clerk authentication middleware
