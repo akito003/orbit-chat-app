@@ -5,6 +5,7 @@ import { useAuth, AuthenticateWithRedirectCallback } from "@clerk/react";
 import { useAuthStore } from "./store/useAuthStore.js";
 import { useChatStore } from "./store/useChatStore.js";
 import { useFriendStore } from "./store/useFriendStore.js";
+import { useStoryStore } from "./store/useStoryStore.js";
 import { CALL_STATES, useCallStore } from "./store/useCallStore.js";
 import { APP_NAME } from "./lib/brand.js";
 import { setAuthTokenGetter } from "./lib/axios.js";
@@ -61,6 +62,10 @@ function App() {
     subscribeToFriendEvents,
     unsubscribeFromFriendEvents,
   } = useFriendStore();
+  const {
+    subscribeToStoryEvents,
+    unsubscribeFromStoryEvents,
+  } = useStoryStore();
   const {
     subscribeToCallEvents,
     unsubscribeFromCallEvents,
@@ -120,16 +125,18 @@ function App() {
     }
   }, [authUser, getFriends, getFriendRequests]);
 
-  // Hook global socket messaging, friendship, and voice-call listeners when authenticated user and socket are active
+  // Hook global socket messaging, friendship, story, and voice-call listeners when authenticated user and socket are active
   useEffect(() => {
     if (authUser && socket) {
       subscribeToMessages();
       subscribeToFriendEvents();
+      subscribeToStoryEvents();
       subscribeToCallEvents();
     }
     return () => {
       unsubscribeFromMessages();
       unsubscribeFromFriendEvents();
+      unsubscribeFromStoryEvents();
       unsubscribeFromCallEvents();
     };
   }, [
@@ -139,6 +146,8 @@ function App() {
     unsubscribeFromMessages,
     subscribeToFriendEvents,
     unsubscribeFromFriendEvents,
+    subscribeToStoryEvents,
+    unsubscribeFromStoryEvents,
     subscribeToCallEvents,
     unsubscribeFromCallEvents,
   ]);

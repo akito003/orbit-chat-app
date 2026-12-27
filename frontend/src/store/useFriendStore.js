@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { axiosInstance } from "../lib/axios.js";
 import { useAuthStore } from "./useAuthStore.js";
 import { useChatStore } from "./useChatStore.js";
+import { useStoryStore } from "./useStoryStore.js";
 import { isStatusActive } from "../lib/status.js";
 
 function sortFriendsByName(list = []) {
@@ -408,6 +409,7 @@ export const useFriendStore = create((set, get) => ({
       });
 
       useChatStore.getState().clearTypingForUser(userId);
+      useStoryStore.getState().removeUserStories(userId);
 
       set((state) => ({
         friends: state.friends.filter((f) => f._id !== userId),
@@ -647,6 +649,7 @@ export const useFriendStore = create((set, get) => ({
     if (!peerId) return;
 
     useChatStore.getState().clearTypingForUser(peerId);
+    useStoryStore.getState().removeUserStories(peerId);
     clearStatusExpiryTimer(peerId);
 
     set((state) => ({

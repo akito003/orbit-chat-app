@@ -45,4 +45,24 @@ export const RATE_LIMITS = {
     max: 20,
     message: "Too many status updates. Please try again later.",
   },
+  STORY_CREATE: {
+    windowMs: 60 * 60 * 1000,
+    max: 30,
+    message: "Too many story creation attempts. Please try again later.",
+  },
+  STORY_READ: {
+    windowMs: 60 * 1000,
+    max: 120,
+    message: "Too many story requests. Please slow down.",
+  },
+  STORY_VIEW: {
+    windowMs: 60 * 1000,
+    max: 120,
+    message: "Too many story view requests. Please slow down.",
+  },
+  STORY_DELETE: {
+    windowMs: 60 * 1000,
+    max: 30,
+    message: "Too many story delete requests. Please slow down.",
+  },
 };

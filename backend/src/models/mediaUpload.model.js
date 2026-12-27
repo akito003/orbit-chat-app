@@ -22,7 +22,7 @@ const mediaUploadSchema = new mongoose.Schema(
     },
     purpose: {
       type: String,
-      enum: ["message"],
+      enum: ["message", "story"],
       required: true,
     },
     resourceType: {
@@ -52,6 +52,11 @@ const mediaUploadSchema = new mongoose.Schema(
     messageId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Message",
+      default: null,
+    },
+    storyId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Story",
       default: null,
     },
     expiresAt: {

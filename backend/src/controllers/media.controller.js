@@ -2,6 +2,7 @@ import crypto from "crypto";
 import cloudinary from "../lib/cloudinary.js";
 import MediaUpload from "../models/mediaUpload.model.js";
 import Message from "../models/message.model.js";
+import Story, { MAX_STORY_VIDEO_DURATION_SECONDS } from "../models/story.model.js";
 import Friendship from "../models/friendship.model.js";
 import { areUsersFriends, isValidObjectId } from "../lib/friendship.js";
 
@@ -9,6 +10,7 @@ export const ALLOWED_IMAGE_FORMATS = ["jpg", "jpeg", "png", "webp", "gif"];
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB Pulse application policy
 export const ALLOWED_VIDEO_FORMATS = ["mp4", "webm"];
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB Pulse application policy
+export const MAX_STORY_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB story video policy
 export const SIGNATURE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export const STALE_ATTACHING_MS = 30 * 1000; // 30 seconds
 export const GRACE_PERIOD_MS = 30 * 60 * 1000; // 30 minutes
@@ -26,9 +28,27 @@ export const MEDIA_POLICIES = {
   },
 };
 
+export const STORY_MEDIA_POLICIES = {
+  image: {
+    allowedFormats: ALLOWED_IMAGE_FORMATS,
+    maxBytes: MAX_IMAGE_BYTES,
+    limitLabel: "10MB",
+  },
+  video: {
+    allowedFormats: ALLOWED_VIDEO_FORMATS,
+    maxBytes: MAX_STORY_VIDEO_BYTES,
+    limitLabel: "20MB",
+    maxDurationSeconds: MAX_STORY_VIDEO_DURATION_SECONDS,
+  },
+};
+
 /**
- * Generates a short-lived, restricted Cloudinary upload signature for message images
- * or videos using Dynamic Folder Mode (`asset_folder`).
+ * Generates a short-lived, restricted Cloudinary upload signature for message or story
+ * images/videos using Dynamic Folder Mode (`asset_folder`).
+ *
+ * Note: Cloudinary URLs are not secret (same as chat images). Story media keeps the
+ * legacy `pulse/stories/<userId>` folder prefix; access control is enforced at request
+ * time via accepted-friendship checks on every story endpoint.
  */
 export const createUploadSignature = async (req, res, deps = {}) => {
   const {
@@ -41,37 +61,46 @@ export const createUploadSignature = async (req, res, deps = {}) => {
 
   try {
     const { purpose, resourceType, receiverId } = req.body || {};
-    const policy = MEDIA_POLICIES[resourceType];
+    const isStoryPurpose = purpose === "story";
+    const isMessagePurpose = purpose === "message";
+    const policy = isStoryPurpose
+      ? STORY_MEDIA_POLICIES[resourceType]
+      : MEDIA_POLICIES[resourceType];
 
-    if (purpose !== "message" || !policy) {
+    if ((!isMessagePurpose && !isStoryPurpose) || !policy) {
       return res.status(400).json({
-        message: "Only purpose='message' and resourceType='image' or 'video' are supported.",
+        message: "Only purpose='message' or 'story' and resourceType='image' or 'video' are supported.",
       });
     }
 
     const userId = req.user._id;
-    if (!receiverId || !isValidObjectId(receiverId)) {
-      return res.status(400).json({
-        message: "A valid receiverId is required for message media uploads.",
-      });
-    }
 
-    if (receiverId.toString() === userId.toString()) {
-      return res.status(400).json({
-        message: "Cannot upload message media addressed to yourself.",
-      });
-    }
+    if (isMessagePurpose) {
+      if (!receiverId || !isValidObjectId(receiverId)) {
+        return res.status(400).json({
+          message: "A valid receiverId is required for message media uploads.",
+        });
+      }
 
-    const friends = await areFriends(userId, receiverId);
-    if (!friends) {
-      return res.status(403).json({
-        message: "Forbidden: accepted friendship is required to upload message media.",
-      });
+      if (receiverId.toString() === userId.toString()) {
+        return res.status(400).json({
+          message: "Cannot upload message media addressed to yourself.",
+        });
+      }
+
+      const friends = await areFriends(userId, receiverId);
+      if (!friends) {
+        return res.status(403).json({
+          message: "Forbidden: accepted friendship is required to upload message media.",
+        });
+      }
     }
 
     const uploadId = crypto.randomUUID();
-    const assetFolder = `pulse/messages/${userId.toString()}`;
-    const publicId = `msg_${uploadId}`;
+    const assetFolder = isStoryPurpose
+      ? `pulse/stories/${userId.toString()}`
+      : `pulse/messages/${userId.toString()}`;
+    const publicId = isStoryPurpose ? `story_${uploadId}` : `msg_${uploadId}`;
     const currentMs = now();
     const timestamp = Math.round(currentMs / 1000);
     const expiresAt = new Date(currentMs + SIGNATURE_TTL_MS);
@@ -79,8 +108,8 @@ export const createUploadSignature = async (req, res, deps = {}) => {
     await MediaUploadModel.create({
       uploadId,
       userId,
-      receiverId,
-      purpose: "message",
+      receiverId: isMessagePurpose ? receiverId : null,
+      purpose,
       resourceType,
       assetFolder,
       publicId,
@@ -103,7 +132,8 @@ export const createUploadSignature = async (req, res, deps = {}) => {
 
     return res.status(200).json({
       uploadId,
-      receiverId: receiverId.toString(),
+      ...(isMessagePurpose ? { receiverId: receiverId.toString() } : {}),
+      purpose,
       signature,
       timestamp,
       apiKey: process.env.CLOUDINARY_API_KEY,
@@ -113,6 +143,7 @@ export const createUploadSignature = async (req, res, deps = {}) => {
       resourceType,
       allowedFormats: policy.allowedFormats,
       maxFileSize: policy.maxBytes,
+      ...(policy.maxDurationSeconds ? { maxDurationSeconds: policy.maxDurationSeconds } : {}),
     });
   } catch (error) {
     console.error("Error in createUploadSignature controller:", error.message);
@@ -401,6 +432,266 @@ export async function releaseUploadLock(recordId, deps = {}) {
         $set: {
           status: "consumed",
           messageId: existingMsg._id,
+          consumedAt: record.consumedAt || new Date(),
+          attachingAt: null,
+        },
+      }
+    );
+    return;
+  }
+
+  await MediaUploadModel.updateOne(
+    { _id: record._id, status: "attaching" },
+    { $set: { status: "pending", attachingAt: null } }
+  );
+}
+
+/**
+ * Verifies Cloudinary upload metadata for a story image or video, enforces
+ * ownership/purpose/size/format/15s-duration limits, and atomically claims
+ * the MediaUpload record so an upload can only back one story.
+ */
+export async function verifyAndClaimStoryUpload({
+  uploadId,
+  publicId,
+  version,
+  signature,
+  userId,
+  expectedType,
+  deps = {},
+}) {
+  const {
+    MediaUploadModel = MediaUpload,
+    StoryModel = Story,
+    cloudinaryClient = cloudinary,
+    now = () => Date.now(),
+  } = deps;
+
+  if (!uploadId || typeof uploadId !== "string" || !uploadId.trim()) {
+    const err = new Error("A valid uploadId is required for image/video stories");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const cleanUploadId = uploadId.trim();
+  const record = await MediaUploadModel.findOne({ uploadId: cleanUploadId });
+  if (!record) {
+    const err = new Error("Upload record not found");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (record.userId.toString() !== userId.toString()) {
+    const err = new Error("Forbidden: upload belongs to another user");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const serverResourceType = record.resourceType;
+  const policy = STORY_MEDIA_POLICIES[serverResourceType];
+
+  if (record.purpose !== "story" || !policy || serverResourceType !== expectedType) {
+    const err = new Error("Upload purpose or resource type mismatch");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (publicId !== undefined && publicId !== record.publicId) {
+    const err = new Error("Public ID does not match upload record");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // Prevent reusing an upload across multiple stories
+  const existingStory = await StoryModel.findOne({ "media.uploadId": cleanUploadId });
+  if (existingStory) {
+    const err = new Error("This upload has already been used for a story");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  if (
+    record.status === "consumed" ||
+    record.status === "cleaning" ||
+    record.status === "cleaned"
+  ) {
+    const err = new Error("Upload has already been consumed or cleaned");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const currentMs = now();
+  const currentDate = new Date(currentMs);
+
+  if (record.status === "attaching") {
+    const attachingAge = record.attachingAt
+      ? currentMs - new Date(record.attachingAt).getTime()
+      : Infinity;
+    if (attachingAge < STALE_ATTACHING_MS) {
+      const err = new Error("Upload is currently being processed");
+      err.statusCode = 409;
+      throw err;
+    }
+    if (new Date(record.expiresAt).getTime() + GRACE_PERIOD_MS <= currentMs) {
+      const err = new Error("Upload has expired");
+      err.statusCode = 410;
+      throw err;
+    }
+    await MediaUploadModel.updateOne(
+      { _id: record._id, status: "attaching" },
+      { $set: { status: "pending", attachingAt: null } }
+    );
+  }
+
+  if (new Date(record.expiresAt).getTime() <= currentMs) {
+    const err = new Error("Upload signature has expired");
+    err.statusCode = 410;
+    throw err;
+  }
+
+  if (version !== undefined && version !== null && signature) {
+    const isValidSignature = cloudinaryClient.utils.verify_api_response_signature(
+      record.publicId,
+      version,
+      signature
+    );
+    if (!isValidSignature) {
+      const err = new Error("Invalid Cloudinary response signature");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  const claimed = await MediaUploadModel.findOneAndUpdate(
+    {
+      _id: record._id,
+      userId,
+      purpose: "story",
+      status: "pending",
+      expiresAt: { $gt: currentDate },
+    },
+    {
+      $set: { status: "attaching", attachingAt: currentDate },
+    },
+    { new: true }
+  );
+
+  if (!claimed) {
+    const err = new Error("Upload is no longer available for attachment");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  let asset;
+  try {
+    asset = await cloudinaryClient.api.resource(record.publicId, {
+      resource_type: serverResourceType,
+    });
+  } catch {
+    await releaseStoryUploadLock(record._id, { MediaUploadModel, StoryModel });
+    const err = new Error("Uploaded asset could not be verified on Cloudinary");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const format = (asset?.format || "").toLowerCase();
+  const durationSeconds =
+    serverResourceType === "video" && typeof asset?.duration === "number"
+      ? asset.duration
+      : null;
+
+  const isTooLongVideo =
+    serverResourceType === "video" &&
+    (durationSeconds === null ||
+      !Number.isFinite(durationSeconds) ||
+      durationSeconds <= 0 ||
+      durationSeconds > policy.maxDurationSeconds);
+
+  const isValidAsset =
+    asset &&
+    asset.public_id === record.publicId &&
+    asset.asset_folder === record.assetFolder &&
+    asset.resource_type === serverResourceType &&
+    policy.allowedFormats.includes(format) &&
+    typeof asset.bytes === "number" &&
+    asset.bytes > 0 &&
+    asset.bytes <= policy.maxBytes &&
+    typeof asset.secure_url === "string" &&
+    asset.secure_url.startsWith("https://") &&
+    !isTooLongVideo;
+
+  if (!isValidAsset) {
+    try {
+      await cloudinaryClient.uploader.destroy(record.publicId, {
+        resource_type: serverResourceType,
+      });
+      await MediaUploadModel.updateOne(
+        { _id: record._id },
+        { $set: { status: "cleaned", attachingAt: null } }
+      );
+    } catch {
+      await releaseStoryUploadLock(record._id, { MediaUploadModel, StoryModel });
+    }
+
+    if (asset && asset.bytes > policy.maxBytes) {
+      const err = new Error(`Uploaded ${serverResourceType} exceeds ${policy.limitLabel} limit`);
+      err.statusCode = 413;
+      throw err;
+    }
+    if (isTooLongVideo) {
+      const err = new Error(
+        `Story videos must be ${policy.maxDurationSeconds} seconds or shorter.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    const err = new Error("Uploaded asset failed format, folder, or integrity verification");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  return {
+    media: {
+      uploadId: cleanUploadId,
+      publicId: record.publicId,
+      url: asset.secure_url,
+      resourceType: serverResourceType,
+      width: typeof asset.width === "number" ? asset.width : null,
+      height: typeof asset.height === "number" ? asset.height : null,
+      durationSeconds,
+    },
+    uploadRecord: claimed,
+  };
+}
+
+export async function markStoryUploadConsumed(recordId, storyId, deps = {}) {
+  const { MediaUploadModel = MediaUpload, now = () => Date.now() } = deps;
+  await MediaUploadModel.updateOne(
+    { _id: recordId },
+    {
+      $set: {
+        status: "consumed",
+        storyId,
+        consumedAt: new Date(now()),
+        attachingAt: null,
+      },
+    }
+  );
+}
+
+export async function releaseStoryUploadLock(recordId, deps = {}) {
+  const { MediaUploadModel = MediaUpload, StoryModel = Story } = deps;
+  const record = await MediaUploadModel.findById(recordId);
+  if (!record || record.status !== "attaching") return;
+
+  const existingStory = await StoryModel.findOne({ "media.uploadId": record.uploadId });
+  if (existingStory) {
+    await MediaUploadModel.updateOne(
+      { _id: record._id },
+      {
+        $set: {
+          status: "consumed",
+          storyId: existingStory._id,
           consumedAt: record.consumedAt || new Date(),
           attachingAt: null,
         },

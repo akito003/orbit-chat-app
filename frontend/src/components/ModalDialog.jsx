@@ -15,6 +15,8 @@ const ModalDialog = ({
   onClose,
   labelledBy,
   maxWidthClass = "max-w-md",
+  dialogClassName,
+  panelClassName = "w-full",
   children,
 }) => {
   const dialogRef = useRef(null);
@@ -197,9 +199,12 @@ const ModalDialog = ({
       onClose={handleNativeClose}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 border-0 text-text focus:outline-none`}
+      className={
+        dialogClassName ||
+        `m-auto w-[calc(100%-2rem)] ${maxWidthClass} bg-transparent p-0 border-0 text-text focus:outline-none`
+      }
     >
-      <div ref={panelRef} className="w-full">
+      <div ref={panelRef} className={panelClassName}>
         {children}
       </div>
     </dialog>

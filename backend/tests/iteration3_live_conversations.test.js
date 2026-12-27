@@ -107,13 +107,16 @@ async function runTests() {
       state.users = sortUsersByActivity(state.users);
     }
 
+    // Explicit, strictly increasing timestamps so sorting is deterministic
+    const baseMs = Date.parse("2026-12-26T10:00:00.000Z");
+
     // Message arrives from active user
     handleIncoming({
       _id: "msg_1",
       senderId: "user_active",
       receiverId: authUserId,
       text: "Can you see this?",
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(baseMs + 1000).toISOString(),
     });
 
     assert(state.messages.length === 1, "Active message appended to conversation transcript");
@@ -125,7 +128,7 @@ async function runTests() {
       senderId: "user_inactive",
       receiverId: authUserId,
       text: "Check your email",
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(baseMs + 2000).toISOString(),
     });
 
     assert(state.messages.length === 1, "Inactive message is NOT appended to active conversation transcript");
@@ -138,7 +141,7 @@ async function runTests() {
       senderId: "user_inactive",
       receiverId: authUserId,
       text: "Urgent update",
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(baseMs + 3000).toISOString(),
     });
     assert(state.unreadCounts["user_inactive"] === 2, "Unread count incremented to 2");
 
@@ -170,7 +173,7 @@ async function runTests() {
       senderId: authUserId,
       receiverId: "user_bob",
       text: "Sent from my phone tab",
-      createdAt: new Date().toISOString(),
+      createdAt: "2026-12-26T10:01:00.000Z",
     });
 
     assert(unreadCounts["user_bob"] === 0, "Own messages never increment unread counts");

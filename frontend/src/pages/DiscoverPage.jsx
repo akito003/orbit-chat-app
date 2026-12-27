@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Compass, SmilePlus, Sparkles, UserCheck, Users } from "lucide-react";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useChatStore } from "../store/useChatStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
+import { useStoryStore } from "../store/useStoryStore.js";
 import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { shouldShowMobileBottomPill } from "../lib/homeShell.js";
 import { getFriendsWithActiveStatus, isStatusActive } from "../lib/status.js";
@@ -14,11 +15,15 @@ import DiscoverPeoplePanel from "../components/DiscoverPeoplePanel.jsx";
 import FriendRequestsPanel from "../components/FriendRequestsPanel.jsx";
 import StatusChip from "../components/StatusChip.jsx";
 import SetStatusModal from "../components/SetStatusModal.jsx";
+import StoriesStrip from "../components/StoriesStrip.jsx";
+import StoryComposerModal from "../components/StoryComposerModal.jsx";
+import StoryViewerModal from "../components/StoryViewerModal.jsx";
 import { APP_NAME } from "../lib/brand.js";
 
 const DiscoverPage = () => {
   const navigate = useNavigate();
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
+  const [isStoryComposerOpen, setIsStoryComposerOpen] = useState(false);
 
   const authUser = useAuthStore((s) => s.authUser);
   const onlineUsers = useAuthStore((s) => s.onlineUsers);
@@ -26,6 +31,16 @@ const DiscoverPage = () => {
     (s) => s.startConversationWithUser
   );
   const friends = useFriendStore((s) => s.friends);
+  const storyFeedGroups = useStoryStore((s) => s.feedGroups);
+  const isStoriesLoading = useStoryStore((s) => s.isLoading);
+  const loadStoryFeed = useStoryStore((s) => s.loadFeed);
+  const openStoryViewer = useStoryStore((s) => s.openViewer);
+
+  useEffect(() => {
+    if (authUser?._id) {
+      loadStoryFeed();
+    }
+  }, [authUser?._id, loadStoryFeed]);
 
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const showMobilePill = shouldShowMobileBottomPill({
@@ -70,6 +85,15 @@ const DiscoverPage = () => {
                 Share what you are up to, find people to connect with, and manage friend requests.
               </p>
             </header>
+
+            {/* Stories section (above Friends' status) */}
+            <StoriesStrip
+              feedGroups={storyFeedGroups}
+              myUserId={authUser?._id || null}
+              isLoading={isStoriesLoading}
+              onAddStory={() => setIsStoryComposerOpen(true)}
+              onOpenGroup={(userId) => openStoryViewer(userId)}
+            />
 
             {/* Your status row */}
             <section
@@ -251,6 +275,13 @@ const DiscoverPage = () => {
         onClose={() => setIsStatusModalOpen(false)}
         currentStatus={myStatus}
       />
+
+      <StoryComposerModal
+        isOpen={isStoryComposerOpen}
+        onClose={() => setIsStoryComposerOpen(false)}
+      />
+
+      <StoryViewerModal />
 
       <MobileBottomPill visible={showMobilePill} />
     </div>
