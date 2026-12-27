@@ -7,16 +7,20 @@ import {
   LogOut,
   Mail,
   ShieldCheck,
+  SmilePlus,
   User,
 } from "lucide-react";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { DEFAULT_USER_DISPLAY_NAME } from "../lib/brand.js";
 import { resizeAvatarFile } from "../lib/avatarResize.js";
+import { isStatusActive } from "../lib/status.js";
 import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { shouldShowMobileBottomPill } from "../lib/homeShell.js";
 import OrbitRail from "../components/OrbitRail.jsx";
 import MobileBottomPill from "../components/MobileBottomPill.jsx";
 import ConnectionBanner from "../components/ConnectionBanner.jsx";
+import StatusChip from "../components/StatusChip.jsx";
+import SetStatusModal from "../components/SetStatusModal.jsx";
 import { Button, GlassPanel, Spinner } from "../components/ui/index.js";
 
 const ProfileSkeleton = () => (
@@ -57,7 +61,11 @@ const ProfilePage = () => {
   const [uploadError, setUploadError] = useState("");
   const [isProcessingAvatar, setIsProcessingAvatar] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const changePhotoInputRef = useRef(null);
+
+  const myStatus = authUser?.status || null;
+  const hasMyStatus = isStatusActive(myStatus);
 
   const isUploading = isProcessingAvatar || isUpdatingProfile;
 
@@ -175,33 +183,51 @@ const ProfilePage = () => {
                       )}
                     </div>
 
-                    {/* Keyboard-accessible change photo control */}
-                    <div className="pt-1 flex flex-col items-center gap-2">
-                      <label
-                        htmlFor="avatar-upload"
-                        aria-disabled={isUploading}
-                        className={`relative inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium border border-rim bg-surface text-text transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-violet ${
-                          isUploading
-                            ? "opacity-60 cursor-not-allowed"
-                            : "hover:bg-violet/15 hover:border-violet/40 cursor-pointer"
-                        }`}
-                      >
-                        {isUploading ? (
-                          <Spinner size="sm" label="Uploading profile photo" />
-                        ) : (
-                          <Camera className="w-4 h-4 text-violet-300" aria-hidden="true" />
-                        )}
-                        <span>{isUploading ? "Uploading..." : "Change photo"}</span>
-                        <input
-                          ref={changePhotoInputRef}
-                          type="file"
-                          id="avatar-upload"
-                          className="sr-only"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={handleImageUpload}
-                          disabled={isUploading}
-                        />
-                      </label>
+                    {/* Keyboard-accessible change photo & status controls */}
+                    <div className="pt-1 flex flex-col items-center gap-2.5">
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <label
+                          htmlFor="avatar-upload"
+                          aria-disabled={isUploading}
+                          className={`relative inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium border border-rim bg-surface text-text transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-violet ${
+                            isUploading
+                              ? "opacity-60 cursor-not-allowed"
+                              : "hover:bg-violet/15 hover:border-violet/40 cursor-pointer"
+                          }`}
+                        >
+                          {isUploading ? (
+                            <Spinner size="sm" label="Uploading profile photo" />
+                          ) : (
+                            <Camera className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                          )}
+                          <span>{isUploading ? "Uploading..." : "Change photo"}</span>
+                          <input
+                            ref={changePhotoInputRef}
+                            type="file"
+                            id="avatar-upload"
+                            className="sr-only"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={handleImageUpload}
+                            disabled={isUploading}
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => setIsStatusModalOpen(true)}
+                          aria-label={hasMyStatus ? "Edit your status" : "Set status"}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium border border-rim bg-surface text-text hover:bg-violet/15 hover:border-violet/40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+                        >
+                          {hasMyStatus ? (
+                            <StatusChip status={myStatus} compact />
+                          ) : (
+                            <>
+                              <SmilePlus className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                              <span>Set status</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
 
                       <p className="font-mono text-[11px] text-muted">
                         PNG, JPEG, or WebP · resized to 512px max
@@ -297,6 +323,12 @@ const ProfilePage = () => {
           </div>
         </div>
       </div>
+
+      <SetStatusModal
+        isOpen={isStatusModalOpen}
+        onClose={() => setIsStatusModalOpen(false)}
+        currentStatus={myStatus}
+      />
 
       <MobileBottomPill visible={showMobilePill} />
     </div>

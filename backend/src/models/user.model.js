@@ -1,5 +1,29 @@
 import mongoose from "mongoose";
 
+const userStatusSchema = new mongoose.Schema(
+  {
+    emoji: {
+      type: String,
+      default: "",
+      maxlength: 8,
+    },
+    text: {
+      type: String,
+      default: "",
+      maxlength: 40,
+    },
+    expiresAt: {
+      type: Date,
+      required: true,
+    },
+    updatedAt: {
+      type: Date,
+      required: true,
+    },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     clerkId: {
@@ -36,11 +60,17 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    status: {
+      type: userStatusSchema,
+      default: null,
+    },
   },
   {
     timestamps: true,
   }
 );
+
+userSchema.index({ "status.expiresAt": 1 }, { sparse: true });
 
 const User = mongoose.model("User", userSchema);
 

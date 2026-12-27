@@ -7,6 +7,7 @@ import { useChatStore } from "./useChatStore.js";
 import { useAiStore } from "./useAiStore.js";
 import { useFriendStore } from "./useFriendStore.js";
 import { useCallStore } from "./useCallStore.js";
+import { useStoryStore } from "./useStoryStore.js";
 
 export const MAX_AUTH_RETRY_ATTEMPTS = 3;
 
@@ -123,6 +124,7 @@ export const useAuthStore = create((set, get) => ({
     });
     useFriendStore.getState().clearFriendState();
     useCallStore.getState().resetCallState();
+    useStoryStore.getState().resetStoryState();
     useAiStore.setState({
       aiMessages: [],
     });

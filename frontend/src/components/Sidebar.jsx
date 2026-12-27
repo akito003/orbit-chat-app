@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import NewChatModal from "./NewChatModal.jsx";
 import FriendRequestsModal from "./FriendRequestsModal.jsx";
+import StatusChip from "./StatusChip.jsx";
 import { TUESDAY_USER } from "../store/useAiStore.js";
 import { getCallSidebarPreview } from "../lib/callMessage.js";
 import { formatConversationTime } from "../lib/utils.js";
@@ -160,8 +161,12 @@ const ConversationRow = ({
         )}
       </div>
 
-      {/* Reserved slot under name for future status chip */}
-      <div data-status-slot aria-hidden="true" className="empty:hidden mt-0.5" />
+      {/* Status chip slot under name */}
+      <div data-status-slot className="empty:hidden mt-0.5 min-w-0">
+        {allowPresence && user.status ? (
+          <StatusChip status={user.status} compact />
+        ) : null}
+      </div>
 
       <div className="flex items-center justify-between gap-2 mt-0.5">
         <p

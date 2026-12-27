@@ -1,6 +1,9 @@
 import cloudinary from "../lib/cloudinary.js";
 import MediaUpload from "../models/mediaUpload.model.js";
 import Message from "../models/message.model.js";
+import Story from "../models/story.model.js";
+import StoryView from "../models/storyView.model.js";
+import { cleanupExpiredStatuses } from "../lib/status.js";
 import { GRACE_PERIOD_MS, STALE_ATTACHING_MS } from "../controllers/media.controller.js";
 
 function escapeRegex(value) {
@@ -9,12 +12,13 @@ function escapeRegex(value) {
 
 /**
  * Recovers stale attaching locks and cleans up expired, unreferenced Cloudinary assets.
- * Never deletes an asset referenced by any persisted Message.
+ * Never deletes an asset referenced by any persisted Message or Story.
  */
 export async function cleanupExpiredUploads(deps = {}) {
   const {
     MediaUploadModel = MediaUpload,
     MessageModel = Message,
+    StoryModel = Story,
     cloudinaryClient = cloudinary,
     now = () => Date.now(),
   } = deps;
@@ -23,13 +27,36 @@ export async function cleanupExpiredUploads(deps = {}) {
   const expiryCutoff = new Date(currentMs - GRACE_PERIOD_MS);
   const staleAttachCutoff = new Date(currentMs - Math.max(STALE_ATTACHING_MS, GRACE_PERIOD_MS));
 
-  // 1. Recover stale attaching records whose Message was persisted before a crash
+  // 1. Recover stale attaching records whose Message or Story was persisted before a crash
   const staleAttaching = await MediaUploadModel.find({
     status: "attaching",
     attachingAt: { $lt: new Date(currentMs - STALE_ATTACHING_MS) },
   }).limit(50);
 
   for (const record of staleAttaching) {
+    if (record.purpose === "story") {
+      const existingStory = await StoryModel.findOne({ "media.uploadId": record.uploadId });
+      if (existingStory) {
+        await MediaUploadModel.updateOne(
+          { _id: record._id },
+          {
+            $set: {
+              status: "consumed",
+              storyId: existingStory._id,
+              consumedAt: record.consumedAt || new Date(currentMs),
+              attachingAt: null,
+            },
+          }
+        );
+      } else if (new Date(record.expiresAt).getTime() > currentMs) {
+        await MediaUploadModel.updateOne(
+          { _id: record._id, status: "attaching" },
+          { $set: { status: "pending", attachingAt: null } }
+        );
+      }
+      continue;
+    }
+
     const existingMsg = await MessageModel.findOne({ uploadId: record.uploadId });
     if (existingMsg) {
       await MediaUploadModel.updateOne(
@@ -75,29 +102,54 @@ export async function cleanupExpiredUploads(deps = {}) {
     if (!claimed) continue;
 
     try {
-      // Double-check no Message references this upload before deleting
-      const referencedMsg = claimed.messageId
-        ? await MessageModel.findById(claimed.messageId)
-        : await MessageModel.findOne({
-            $or: [
-              { uploadId: claimed.uploadId },
-              { image: { $regex: escapeRegex(claimed.publicId) } },
-              { video: { $regex: escapeRegex(claimed.publicId) } },
-            ],
-          });
+      // Double-check no Story or Message references this upload before deleting
+      if (claimed.purpose === "story") {
+        const referencedStory = claimed.storyId
+          ? await StoryModel.findById(claimed.storyId)
+          : await StoryModel.findOne({
+              $or: [
+                { "media.uploadId": claimed.uploadId },
+                { "media.publicId": claimed.publicId },
+              ],
+            });
 
-      if (referencedMsg) {
-        await MediaUploadModel.updateOne(
-          { _id: claimed._id },
-          {
-            $set: {
-              status: "consumed",
-              messageId: referencedMsg._id,
-              consumedAt: claimed.consumedAt || new Date(currentMs),
-            },
-          }
-        );
-        continue;
+        if (referencedStory) {
+          await MediaUploadModel.updateOne(
+            { _id: claimed._id },
+            {
+              $set: {
+                status: "consumed",
+                storyId: referencedStory._id,
+                consumedAt: claimed.consumedAt || new Date(currentMs),
+              },
+            }
+          );
+          continue;
+        }
+      } else {
+        const referencedMsg = claimed.messageId
+          ? await MessageModel.findById(claimed.messageId)
+          : await MessageModel.findOne({
+              $or: [
+                { uploadId: claimed.uploadId },
+                { image: { $regex: escapeRegex(claimed.publicId) } },
+                { video: { $regex: escapeRegex(claimed.publicId) } },
+              ],
+            });
+
+        if (referencedMsg) {
+          await MediaUploadModel.updateOne(
+            { _id: claimed._id },
+            {
+              $set: {
+                status: "consumed",
+                messageId: referencedMsg._id,
+                consumedAt: claimed.consumedAt || new Date(currentMs),
+              },
+            }
+          );
+          continue;
+        }
       }
 
       await cloudinaryClient.uploader.destroy(claimed.publicId, {
@@ -125,10 +177,64 @@ export async function cleanupExpiredUploads(deps = {}) {
   return { cleanedCount };
 }
 
+export async function cleanupExpiredStories(deps = {}) {
+  const {
+    StoryModel = Story,
+    StoryViewModel = StoryView,
+    cloudinaryClient = cloudinary,
+    now = () => Date.now(),
+  } = deps;
+
+  const currentDate = new Date(now());
+  const expired = await StoryModel.find({
+    expiresAt: { $lte: currentDate },
+  }).limit(50);
+
+  let cleanedCount = 0;
+  let failedCount = 0;
+
+  for (const story of expired || []) {
+    try {
+      if (story.media?.publicId) {
+        const res = await cloudinaryClient.uploader.destroy(story.media.publicId, {
+          resource_type: story.media.resourceType || "image",
+        });
+        if (
+          res &&
+          typeof res.result === "string" &&
+          res.result !== "ok" &&
+          res.result !== "not found"
+        ) {
+          throw new Error(`Unexpected Cloudinary destroy result: ${res.result}`);
+        }
+      }
+
+      await StoryViewModel.deleteMany({ storyId: story._id });
+      await StoryModel.deleteOne({ _id: story._id });
+      cleanedCount++;
+    } catch (error) {
+      // Keep the story and its views for the next cleanup sweep
+      failedCount++;
+      console.error(
+        `[StoryCleanup] Failed to clean up story ${story._id}:`,
+        error.message
+      );
+    }
+  }
+
+  return { cleanedCount, failedCount };
+}
+
 export function startMediaCleanupScheduler(intervalMs = 15 * 60 * 1000) {
   const timer = setInterval(() => {
     cleanupExpiredUploads().catch((err) => {
       console.error("[MediaCleanup] Sweep error:", err.message);
+    });
+    cleanupExpiredStatuses().catch((err) => {
+      console.error("[StatusCleanup] Sweep error:", err.message);
+    });
+    cleanupExpiredStories().catch((err) => {
+      console.error("[StoryCleanup] Sweep error:", err.message);
     });
   }, intervalMs);
 

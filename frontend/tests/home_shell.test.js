@@ -288,7 +288,7 @@ async function runTests() {
       "NoChatSelected renders calm orbit motif and APP_NAME"
     );
 
-    // DiscoverPage renders Find People and Friend Requests sections with real content (no fake stories)
+    // DiscoverPage renders Stories, Find People, and Friend Requests sections with real content (no fake stories)
     const discoverHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -297,14 +297,14 @@ async function runTests() {
       )
     );
     assert(
-      discoverHtml.includes("Find People") &&
+      discoverHtml.includes("data-stories-section") &&
+        discoverHtml.includes("Find People") &&
         discoverHtml.includes("Friend Requests") &&
         discoverHtml.includes("Katherine Johnson") &&
         discoverHtml.includes("Linus Torvalds") &&
         discoverHtml.includes("Tim Berners-Lee") &&
-        !/placeholder stor|sample stor|fake stor/i.test(discoverHtml) &&
-        !discoverHtml.toLowerCase().includes("stories"),
-      "DiscoverPage renders existing Find People and Friend Requests sections with no fake stories"
+        !/placeholder stor|sample stor|fake stor/i.test(discoverHtml),
+      "DiscoverPage renders Stories, Find People, and Friend Requests sections with no fake stories"
     );
   } finally {
     React.useSyncExternalStore = origUseSyncExternalStore;

@@ -4,15 +4,20 @@ import { axiosInstance } from "./axios.js";
 /**
  * Uploads an image or video file directly from the browser to Cloudinary using a
  * short-lived server-generated signature in Dynamic Folder Mode (`asset_folder`).
- *
- * Returns verified upload metadata to be sent to `/api/messages/send/:id`.
  */
-export async function uploadMessageMedia(
+async function uploadSignedMedia(
   file,
-  { resourceType = "image", receiverId, onProgress, apiClient = axiosInstance, uploadClient = axios } = {}
+  {
+    purpose = "message",
+    resourceType = "image",
+    receiverId,
+    onProgress,
+    apiClient = axiosInstance,
+    uploadClient = axios,
+  } = {}
 ) {
   const sigRes = await apiClient.post("/media/signature", {
-    purpose: "message",
+    purpose,
     resourceType,
     ...(receiverId ? { receiverId } : {}),
   });
@@ -64,6 +69,27 @@ export async function uploadMessageMedia(
     resourceType,
     secureUrl: data.secure_url,
   };
+}
+
+/**
+ * Returns verified upload metadata to be sent to `/api/messages/send/:id`.
+ */
+export async function uploadMessageMedia(file, options = {}) {
+  return uploadSignedMedia(file, { ...options, purpose: "message" });
+}
+
+/**
+ * Uploads a story image or video directly to Cloudinary with `purpose: "story"`.
+ */
+export async function uploadStoryMedia(file, options = {}) {
+  const { resourceType = "image", onProgress, apiClient, uploadClient } = options;
+  return uploadSignedMedia(file, {
+    purpose: "story",
+    resourceType,
+    onProgress,
+    apiClient,
+    uploadClient,
+  });
 }
 
 /**
