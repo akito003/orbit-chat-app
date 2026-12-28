@@ -5,11 +5,12 @@ import { useAuthStore } from "../store/useAuthStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
 import { uploadMessageMedia } from "../lib/cloudinaryUpload.js";
 import { createTypingController } from "../lib/typingController.js";
+import { formatReplyPreviewText } from "../lib/messageActions.js";
 import {
   computeComposerHeight,
   shouldSendOnKeyDown,
 } from "../lib/messageInput.js";
-import { Check, Clock, Image, Loader2, Lock, Send, UserPlus, X } from "lucide-react";
+import { Check, Clock, CornerUpLeft, Image, Loader2, Lock, Send, UserPlus, X } from "lucide-react";
 import toast from "react-hot-toast";
 
 const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -27,7 +28,8 @@ const MessageInput = () => {
   const [isMultiline, setIsMultiline] = useState(false);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
-  const { sendMessage, selectedUser } = useChatStore();
+  const { sendMessage, selectedUser, replyingTo, clearReplyingTo } = useChatStore();
+  const authUser = useAuthStore((s) => s.authUser);
   const { sendAiMessage, isAiLoading } = useAiStore();
   const {
     friends,
@@ -314,6 +316,37 @@ const MessageInput = () => {
       data-composer-dock
       className="px-3 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] w-full shrink-0"
     >
+      {/* Reply bar above composer */}
+      {!isAi && replyingTo && (
+        <div
+          data-reply-bar
+          className="mb-1.5 glass rounded-2xl px-3 py-2 flex items-center justify-between gap-2 border-l-2 border-l-violet"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CornerUpLeft className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-violet-300 truncate">
+                Replying to{" "}
+                {replyingTo.senderId === authUser?._id
+                  ? "You"
+                  : selectedUser?.fullName || "Contact"}
+              </p>
+              <p className="text-xs text-muted truncate">
+                {formatReplyPreviewText(replyingTo)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={clearReplyingTo}
+            aria-label="Cancel reply"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-muted hover:text-text hover:bg-surface/80 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Floating glass pill dock */}
       <div
         className={`glass px-2 py-1.5 shadow-xl ${

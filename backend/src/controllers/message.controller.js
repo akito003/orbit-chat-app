@@ -1,5 +1,10 @@
 import User from "../models/user.model.js";
-import Message, { MAX_MESSAGE_TEXT_LENGTH } from "../models/message.model.js";
+import Message, {
+  DELETE_FOR_EVERYONE_WINDOW_MS,
+  MAX_MESSAGE_TEXT_LENGTH,
+} from "../models/message.model.js";
+import MediaUpload from "../models/mediaUpload.model.js";
+import cloudinary from "../lib/cloudinary.js";
 import Friendship from "../models/friendship.model.js";
 import { getReceiverSocketIds, io } from "../lib/socket.js";
 import {
@@ -19,7 +24,126 @@ import {
 const DEFAULT_MESSAGES_LIMIT = 30;
 const MAX_MESSAGES_LIMIT = 100;
 const SIDEBAR_CONVERSATION_LIMIT = 100;
+const REPLY_PREVIEW_MAX_LENGTH = 120;
 const STRICT_ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?)?$/;
+
+function toPlainMessage(doc) {
+  if (!doc) return doc;
+  return typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+}
+
+function isHiddenForUser(doc, viewerId) {
+  if (!doc || !viewerId || !Array.isArray(doc.deletedFor)) return false;
+  const viewerStr = viewerId.toString();
+  return doc.deletedFor.some((id) => id && id.toString() === viewerStr);
+}
+
+export function buildReplyPreview(originalMsg, viewerId) {
+  if (!originalMsg) return null;
+  const idStr = originalMsg._id?.toString?.() ?? originalMsg._id;
+  const senderIdStr = originalMsg.senderId?.toString?.() ?? originalMsg.senderId ?? null;
+
+  if (originalMsg.deletedAt || isHiddenForUser(originalMsg, viewerId)) {
+    return {
+      _id: idStr,
+      senderId: senderIdStr,
+      deleted: true,
+      text: "Message deleted",
+      mediaType: null,
+    };
+  }
+
+  let mediaType = null;
+  if (originalMsg.image) mediaType = "image";
+  else if (originalMsg.video) mediaType = "video";
+  else if (originalMsg.type === "call") mediaType = "call";
+
+  const rawText = typeof originalMsg.text === "string" ? originalMsg.text.trim() : "";
+  const text =
+    rawText.length > REPLY_PREVIEW_MAX_LENGTH
+      ? `${rawText.slice(0, REPLY_PREVIEW_MAX_LENGTH)}…`
+      : rawText;
+
+  return {
+    _id: idStr,
+    senderId: senderIdStr,
+    deleted: false,
+    text,
+    mediaType,
+  };
+}
+
+function serializeMessageForViewer(doc, viewerId, replyMap = null) {
+  const plain = toPlainMessage(doc);
+  if (!plain) return plain;
+
+  if (plain.deletedAt) {
+    plain.text = "";
+    plain.image = null;
+    plain.video = null;
+  }
+
+  if (plain.replyTo) {
+    const replyIdStr = plain.replyTo?.toString?.() ?? plain.replyTo;
+    plain.replyTo = replyIdStr;
+    if (replyMap) {
+      const original = replyMap.get(replyIdStr) || null;
+      plain.replyPreview = original
+        ? buildReplyPreview(original, viewerId)
+        : {
+            _id: replyIdStr,
+            senderId: null,
+            deleted: true,
+            text: "Message deleted",
+            mediaType: null,
+          };
+    }
+  } else {
+    plain.replyTo = null;
+    plain.replyPreview = null;
+  }
+
+  return plain;
+}
+
+async function attachReplyPreviews(docs, viewerId, MessageModel) {
+  if (!Array.isArray(docs) || docs.length === 0) return docs;
+
+  const replyIds = Array.from(
+    new Set(
+      docs
+        .map((m) => (m?.replyTo ? m.replyTo.toString() : null))
+        .filter((id) => id && isValidObjectId(id))
+    )
+  );
+
+  const replyMap = new Map();
+  if (replyIds.length > 0 && typeof MessageModel?.find === "function") {
+    try {
+      let q = MessageModel.find({ _id: { $in: replyIds } });
+      if (typeof q?.select === "function") {
+        q = q.select("_id senderId text image video type deletedAt deletedFor");
+      }
+      const originals = await q;
+      for (const orig of Array.isArray(originals) ? originals : []) {
+        if (orig?._id) {
+          replyMap.set(orig._id.toString(), orig);
+        }
+      }
+    } catch {
+      // Leave replyMap empty so previews fall back safely
+    }
+  }
+
+  return docs.map((doc) => serializeMessageForViewer(doc, viewerId, replyMap));
+}
+
+function getConversationOr(userA, userB) {
+  return [
+    { senderId: userA, receiverId: userB },
+    { senderId: userB, receiverId: userA },
+  ];
+}
 
 function parseLimitParam(rawLimit) {
   if (rawLimit === undefined) {
@@ -82,6 +206,7 @@ export const getUsersForSidebar = async (req, res, deps = {}) => {
             { senderId: loggedInUserId },
             { receiverId: loggedInUserId },
           ],
+          deletedFor: { $ne: loggedInUserId },
         },
       },
       { $sort: { createdAt: -1 } },
@@ -264,14 +389,14 @@ export const getMessages = async (req, res, deps = {}) => {
       });
     }
 
-    const conversationOr = [
-      { senderId: myId, receiverId: userToChatId },
-      { senderId: userToChatId, receiverId: myId },
-    ];
+    const conversationOr = getConversationOr(myId, userToChatId);
 
     const isAfterMode = afterCursor.present;
     const activeCursor = isAfterMode ? afterCursor : beforeCursor;
-    const filterConditions = [{ $or: conversationOr }];
+    const filterConditions = [
+      { $or: conversationOr },
+      { deletedFor: { $ne: myId } },
+    ];
 
     if (activeCursor.present) {
       if (activeCursor.kind === "id") {
@@ -312,7 +437,8 @@ export const getMessages = async (req, res, deps = {}) => {
     const rawSlice = Array.isArray(fetchedDocs) ? fetchedDocs : [];
     const hasMore = rawSlice.length > limit;
     const boundedDocs = hasMore ? rawSlice.slice(0, limit) : rawSlice;
-    const messages = isAfterMode ? boundedDocs : [...boundedDocs].reverse();
+    const orderedDocs = isAfterMode ? boundedDocs : [...boundedDocs].reverse();
+    const messages = await attachReplyPreviews(orderedDocs, myId, MessageModel);
 
     let nextCursor = null;
     if (hasMore && messages.length > 0) {
@@ -353,7 +479,7 @@ export const sendMessage = async (req, res, deps = {}) => {
   try {
     const { id: receiverId } = req.params;
     const senderId = req.user._id;
-    const { text, image, video, media } = req.body || {};
+    const { text, image, video, media, replyTo } = req.body || {};
     const clientSocketId = req.headers?.["x-socket-id"];
 
     if (!isValidObjectId(receiverId) || receiverId.toString() === senderId.toString()) {
@@ -396,6 +522,23 @@ export const sendMessage = async (req, res, deps = {}) => {
       });
     }
 
+    let replyTargetDoc = null;
+    if (replyTo !== undefined && replyTo !== null) {
+      if (!isValidObjectId(replyTo)) {
+        return res.status(400).json({ message: "Invalid replyTo message ID." });
+      }
+      replyTargetDoc = await MessageModel.findOne({
+        _id: replyTo,
+        $or: getConversationOr(senderId, receiverId),
+        deletedFor: { $ne: senderId },
+      });
+      if (!replyTargetDoc) {
+        return res.status(400).json({
+          message: "Replied message does not belong to this conversation.",
+        });
+      }
+    }
+
     let imageUrl;
     let videoUrl;
     if (media) {
@@ -433,6 +576,7 @@ export const sendMessage = async (req, res, deps = {}) => {
       image: imageUrl,
       video: videoUrl,
       uploadId: claimedUploadRecord?.uploadId,
+      ...(replyTargetDoc ? { replyTo: replyTargetDoc._id } : {}),
       receiptsTracked: true,
     });
 
@@ -454,11 +598,27 @@ export const sendMessage = async (req, res, deps = {}) => {
       claimedUploadRecord = null;
     }
 
+    const senderResponseMsg = replyTargetDoc
+      ? {
+          ...toPlainMessage(newMessage),
+          replyTo: replyTargetDoc._id.toString(),
+          replyPreview: buildReplyPreview(replyTargetDoc, senderId),
+        }
+      : newMessage;
+
+    const receiverSocketMsg = replyTargetDoc
+      ? {
+          ...toPlainMessage(newMessage),
+          replyTo: replyTargetDoc._id.toString(),
+          replyPreview: buildReplyPreview(replyTargetDoc, receiverId),
+        }
+      : newMessage;
+
     // 1. Real-time delivery to all active sockets of the recipient
     const receiverSocketIds = getSocketIdsFn(receiverId);
     if (receiverSocketIds.length > 0) {
       receiverSocketIds.forEach((socketId) => {
-        ioServer.to(socketId).emit("newMessage", newMessage);
+        ioServer.to(socketId).emit("newMessage", receiverSocketMsg);
       });
     }
 
@@ -468,12 +628,12 @@ export const sendMessage = async (req, res, deps = {}) => {
       senderSocketIds.forEach((socketId) => {
         // Do not re-emit back to the exact socket that sent the HTTP request (it receives it via HTTP response)
         if (!clientSocketId || socketId !== clientSocketId) {
-          ioServer.to(socketId).emit("newMessage", newMessage);
+          ioServer.to(socketId).emit("newMessage", senderResponseMsg);
         }
       });
     }
 
-    return res.status(201).json(newMessage);
+    return res.status(201).json(senderResponseMsg);
   } catch (error) {
     if (claimedUploadRecord) {
       try {
@@ -491,6 +651,194 @@ export const sendMessage = async (req, res, deps = {}) => {
     }
 
     console.error("Error in sendMessage controller:", error.message);
+    return res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+/**
+ * DELETE /api/messages/:messageId?scope=me|everyone
+ * - scope="me": either participant; hides message only for the requester.
+ * - scope="everyone": sender only, within DELETE_FOR_EVERYONE_WINDOW_MS (1h),
+ *   not for call history entries. Deletes Cloudinary asset first, keeps a
+ *   tombstone with deletedAt set, and emits `message:deleted` to both users.
+ */
+export const deleteMessage = async (req, res, deps = {}) => {
+  const {
+    MessageModel = Message,
+    MediaUploadModel = MediaUpload,
+    cloudinaryClient = cloudinary,
+    ioServer = io,
+    now = () => Date.now(),
+  } = deps;
+
+  try {
+    const { messageId } = req.params;
+    const scope = typeof req.query?.scope === "string" ? req.query.scope.trim() : "";
+    const myId = req.user._id;
+    const myIdStr = myId.toString();
+
+    if (!isValidObjectId(messageId)) {
+      return res.status(400).json({ message: "Invalid message ID." });
+    }
+
+    if (scope !== "me" && scope !== "everyone") {
+      return res.status(400).json({ message: "Scope must be 'me' or 'everyone'." });
+    }
+
+    const msg = await MessageModel.findById(messageId);
+    if (!msg) {
+      return res.status(404).json({ message: "Message not found." });
+    }
+
+    const senderIdStr = msg.senderId?.toString?.();
+    const receiverIdStr = msg.receiverId?.toString?.();
+    const isSender = senderIdStr === myIdStr;
+    const isReceiver = receiverIdStr === myIdStr;
+
+    if (!isSender && !isReceiver) {
+      return res.status(403).json({
+        message: "Forbidden: you are not a participant in this message.",
+      });
+    }
+
+    if (scope === "me") {
+      await MessageModel.updateOne(
+        { _id: msg._id },
+        { $addToSet: { deletedFor: myId } }
+      );
+
+      // Compute requester's new latest visible message for sidebar preview sync
+      let lastMessage = null;
+      const peerId = isSender ? msg.receiverId : msg.senderId;
+      if (typeof MessageModel.find === "function") {
+        let q = MessageModel.find({
+          $or: getConversationOr(myId, peerId),
+          deletedFor: { $ne: myId },
+        });
+        if (typeof q?.sort === "function") q = q.sort({ createdAt: -1, _id: -1 });
+        if (typeof q?.limit === "function") q = q.limit(1);
+        const latest = await q;
+        if (Array.isArray(latest) && latest.length > 0) {
+          lastMessage = toPlainMessage(latest[0]);
+          if (lastMessage.deletedAt) {
+            lastMessage.text = "";
+            lastMessage.image = null;
+            lastMessage.video = null;
+          }
+        }
+      }
+
+      const payload = {
+        messageId: msg._id.toString(),
+        scope: "me",
+        deletedBy: myIdStr,
+        peerId: isSender ? receiverIdStr : senderIdStr,
+        lastMessage,
+      };
+      if (ioServer && typeof ioServer.to === "function") {
+        ioServer.to(myIdStr).emit("message:deleted", payload);
+      }
+
+      return res.status(200).json(payload);
+    }
+
+    // scope === "everyone"
+    if (!isSender) {
+      return res.status(403).json({
+        message: "Forbidden: only the sender can delete a message for everyone.",
+      });
+    }
+
+    if (msg.type === "call") {
+      return res.status(400).json({
+        message: "Call history entries cannot be deleted for everyone.",
+      });
+    }
+
+    if (msg.deletedAt) {
+      return res.status(200).json({
+        messageId: msg._id.toString(),
+        scope: "everyone",
+        deletedAt: new Date(msg.deletedAt).toISOString(),
+        senderId: senderIdStr,
+        receiverId: receiverIdStr,
+      });
+    }
+
+    const currentMs = now();
+    const createdMs = new Date(msg.createdAt).getTime();
+    if (!Number.isFinite(createdMs) || currentMs - createdMs > DELETE_FOR_EVERYONE_WINDOW_MS) {
+      return res.status(403).json({
+        message: "Messages can only be deleted for everyone within 1 hour of sending.",
+      });
+    }
+
+    // Delete Cloudinary asset first if this message has media
+    const hasMedia = Boolean(msg.uploadId || msg.image || msg.video);
+    if (hasMedia) {
+      let uploadRecord = null;
+      if (msg.uploadId && typeof MediaUploadModel?.findOne === "function") {
+        uploadRecord = await MediaUploadModel.findOne({ uploadId: msg.uploadId });
+      }
+      const publicId =
+        uploadRecord?.publicId || (msg.uploadId ? `msg_${msg.uploadId}` : null);
+      const resourceType =
+        uploadRecord?.resourceType || (msg.video ? "video" : "image");
+
+      if (publicId && cloudinaryClient?.uploader?.destroy) {
+        const destroyRes = await cloudinaryClient.uploader.destroy(publicId, {
+          resource_type: resourceType,
+        });
+        if (
+          destroyRes &&
+          typeof destroyRes.result === "string" &&
+          destroyRes.result !== "ok" &&
+          destroyRes.result !== "not found"
+        ) {
+          console.error(
+            "[DeleteMessage] Unexpected Cloudinary destroy result:",
+            destroyRes.result
+          );
+          return res.status(500).json({
+            message: "Failed to delete attached media. Please try again.",
+          });
+        }
+        if (uploadRecord && typeof MediaUploadModel?.updateOne === "function") {
+          await MediaUploadModel.updateOne(
+            { _id: uploadRecord._id },
+            { $set: { status: "cleaned" } }
+          );
+        }
+      }
+    }
+
+    const deletedAt = new Date(currentMs);
+    await MessageModel.updateOne(
+      { _id: msg._id },
+      {
+        $set: { text: "", deletedAt },
+        $unset: { image: "", video: "", uploadId: "" },
+      }
+    );
+
+    const payload = {
+      messageId: msg._id.toString(),
+      scope: "everyone",
+      deletedAt: deletedAt.toISOString(),
+      senderId: senderIdStr,
+      receiverId: receiverIdStr,
+    };
+
+    if (ioServer && typeof ioServer.to === "function") {
+      ioServer.to(senderIdStr).emit("message:deleted", payload);
+      if (receiverIdStr && receiverIdStr !== senderIdStr) {
+        ioServer.to(receiverIdStr).emit("message:deleted", payload);
+      }
+    }
+
+    return res.status(200).json(payload);
+  } catch (error) {
+    console.error("Error in deleteMessage controller:", error.message);
     return res.status(500).json({ message: "Internal server error" });
   }
 };

@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 export const MAX_MESSAGE_TEXT_LENGTH = 4000;
+export const DELETE_FOR_EVERYONE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 export const MESSAGE_TYPES = Object.freeze(["text", "call"]);
 export const CALL_MESSAGE_STATUSES = Object.freeze([
   "completed",
@@ -86,6 +87,24 @@ const messageSchema = new mongoose.Schema(
       type: String,
       unique: true,
       sparse: true,
+    },
+    replyTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Message",
+      default: null,
+    },
+    deletedFor: {
+      type: [
+        {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
     },
     deliveredAt: {
       type: Date,

@@ -32,6 +32,7 @@ import {
   createSeenVisibilityController,
 } from "../lib/seenVisibilityController.js";
 import { ArrowDown, MessageSquareDashed } from "lucide-react";
+import toast from "react-hot-toast";
 
 const UnreadRiftDivider = ({ count }) => (
   <div
@@ -58,6 +59,8 @@ const ChatContainer = () => {
     isLoadingOlderMessages,
     selectedUser,
     typingUsers,
+    setReplyingTo,
+    deleteMessage,
   } = useChatStore();
 
   const {
@@ -133,6 +136,28 @@ const ChatContainer = () => {
   const registerMessageVisibility = useCallback((messageId, element) => {
     visibilityControllerRef.current?.registerElement(messageId, element);
   }, []);
+
+  const handleJumpToMessage = useCallback(
+    (messageId) => {
+      if (!messageId || !scrollContainerRef.current) return;
+      const target = scrollContainerRef.current.querySelector(
+        `[data-message-id="${messageId}"]`
+      );
+      if (!target) {
+        toast("Original message is outside loaded history");
+        return;
+      }
+      target.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "center",
+      });
+      target.classList.add("ring-2", "ring-violet", "rounded-2xl");
+      setTimeout(() => {
+        target.classList.remove("ring-2", "ring-violet", "rounded-2xl");
+      }, 1200);
+    },
+    [reducedMotion]
+  );
 
   const scrollToBottom = useCallback(() => {
     const container = scrollContainerRef.current;
@@ -574,8 +599,13 @@ const ChatContainer = () => {
                     isOwn={isOwn}
                     selectedUser={selectedUser}
                     groupPosition={groupPosition}
+                    authUserId={authUser?._id || null}
+                    isAi={Boolean(isAi)}
+                    onReply={!isAi ? setReplyingTo : undefined}
+                    onDelete={!isAi ? deleteMessage : undefined}
+                    onJumpToMessage={!isAi ? handleJumpToMessage : undefined}
                     onRegisterVisibility={
-                      !isAi && !isOwn && message.type !== "call"
+                      !isAi && !isOwn && message.type !== "call" && !message.deletedAt
                         ? registerMessageVisibility
                         : undefined
                     }

@@ -219,7 +219,7 @@ async function runTests() {
     const indexSrc = fs.readFileSync(path.resolve(__dirname, "../src/index.js"), "utf8");
     assert(
       indexSrc.includes('app.get("/api/health"') &&
-        indexSrc.includes('status: "ok"') &&
+        indexSrc.includes("buildHealthPayload()") &&
         indexSrc.includes('app.set("trust proxy", trustProxy)') &&
         indexSrc.includes('server.listen(PORT, "0.0.0.0"') &&
         indexSrc.includes("../public") &&

@@ -24,6 +24,11 @@ export const RATE_LIMITS = {
     max: 60,
     message: "You are sending messages too quickly. Please slow down.",
   },
+  DELETE_MESSAGE: {
+    windowMs: 60 * 1000,
+    max: 30,
+    message: "Too many delete requests. Please slow down.",
+  },
   UPDATE_PROFILE: {
     windowMs: 10 * 60 * 1000,
     max: 5,
