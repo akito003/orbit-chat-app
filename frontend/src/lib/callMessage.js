@@ -19,6 +19,7 @@ export function formatCallDurationCompact(durationSeconds) {
 
 export function isUnreadEligibleMessage(message) {
   if (!message) return false;
+  if (message.deletedAt) return false;
   if (isCallMessage(message)) {
     return message.call?.status === "missed";
   }

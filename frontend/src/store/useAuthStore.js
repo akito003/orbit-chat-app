@@ -118,6 +118,7 @@ export const useAuthStore = create((set, get) => ({
       isLoadingOlderMessages: false,
       users: [],
       selectedUser: null,
+      replyingTo: null,
       unreadCounts: {},
       processedMessageIds: new Set(),
       typingUsers: {},

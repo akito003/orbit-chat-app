@@ -1,21 +1,36 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { formatMessageTime } from "../lib/utils.js";
 import { getReceiptStatus } from "../lib/receiptStatus.js";
 import { getCallMessageDisplay, isCallMessage } from "../lib/callMessage.js";
 import { getBubbleCornerClasses } from "../lib/chatBubbles.js";
+import {
+  canCopyMessage,
+  canDeleteForEveryone,
+  formatReplyPreviewText,
+  getCopyableMessageText,
+  isMessageDeletedForEveryone,
+} from "../lib/messageActions.js";
+import ModalDialog from "./ModalDialog.jsx";
 import { useAuthStore } from "../store/useAuthStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
 import { CALL_STATES, useCallStore } from "../store/useCallStore.js";
 import {
   AlertCircle,
+  Ban,
   Check,
   CheckCheck,
+  Copy,
+  CornerUpLeft,
+  MoreHorizontal,
   Phone,
   PhoneMissed,
   PhoneOff,
   Sparkles,
+  Trash2,
   Video,
   VideoOff,
+  X,
 } from "lucide-react";
 
 const RECEIPT_META = {
@@ -134,6 +149,8 @@ const CallMessageBubble = ({
   );
 };
 
+const LONG_PRESS_MS = 450;
+
 const MessageBubble = ({
   message,
   isOwn,
@@ -141,22 +158,48 @@ const MessageBubble = ({
   onRegisterVisibility,
   animateOnMount = false,
   groupPosition = "single",
+  authUserId = null,
+  isAi = false,
+  onReply,
+  onDelete,
+  onJumpToMessage,
 }) => {
   const bubbleRef = useRef(null);
+  const menuContainerRef = useRef(null);
+  const longPressTimerRef = useRef(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [pendingDeleteScope, setPendingDeleteScope] = useState(null); // null | "me" | "everyone"
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const callEntry = isCallMessage(message);
-  const textContent = message?.content || message?.text || "";
-  const isMediaOnly = Boolean((message?.image || message?.video) && !textContent);
+  const isDeleted = isMessageDeletedForEveryone(message);
+  const textContent = isDeleted ? "" : message?.content || message?.text || "";
+  const isMediaOnly = !isDeleted && Boolean((message?.image || message?.video) && !textContent);
   const isFailed = Boolean(message?.failed || message?.status === "failed" || message?.error);
   const errorMessage =
     typeof message?.error === "string" && message.error.trim()
       ? message.error
       : "Failed to send";
 
-  const receiptStatus = callEntry || isFailed
+  const showActions = !isAi && !isFailed && Boolean(message?._id);
+  const allowCopy = canCopyMessage(message);
+  const allowReply = !isAi && !isDeleted && !callEntry && Boolean(onReply);
+  const allowDeleteEveryone =
+    !isAi && canDeleteForEveryone(message, { authUserId });
+
+  const replyPreview = message?.replyPreview || null;
+  const replyTargetId = message?.replyTo || replyPreview?._id || null;
+  const showReplyPreview = !isAi && !isDeleted && Boolean(replyTargetId);
+  const replySenderLabel =
+    replyPreview?.senderId && authUserId && replyPreview.senderId === authUserId
+      ? "You"
+      : selectedUser?.fullName || "Contact";
+
+  const receiptStatus = callEntry || isFailed || isDeleted
     ? null
     : getReceiptStatus(message, {
         isOwn,
-        isAi: Boolean(selectedUser?.isAi),
+        isAi: Boolean(selectedUser?.isAi || isAi),
         selectedUser,
       });
   const receiptMeta = receiptStatus ? RECEIPT_META[receiptStatus] : null;
@@ -169,22 +212,233 @@ const MessageBubble = ({
   useEffect(() => {
     const el = bubbleRef.current;
     const messageId = message?._id;
-    if (callEntry || !onRegisterVisibility || !messageId || !el) return;
+    if (callEntry || isDeleted || !onRegisterVisibility || !messageId || !el) return;
 
     onRegisterVisibility(messageId, el);
     return () => {
       onRegisterVisibility(messageId, null);
     };
-  }, [callEntry, message?._id, onRegisterVisibility]);
+  }, [callEntry, isDeleted, message?._id, onRegisterVisibility]);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const onPointerDown = (event) => {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(event.target)
+      ) {
+        setIsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setIsMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    };
+  }, []);
+
+  const handleTouchStart = () => {
+    if (!showActions) return;
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = setTimeout(() => {
+      setIsMenuOpen(true);
+    }, LONG_PRESS_MS);
+  };
+
+  const handleTouchEndOrCancel = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleCopy = async () => {
+    const copyText = getCopyableMessageText(message);
+    setIsMenuOpen(false);
+    if (!copyText) return;
+    try {
+      await navigator.clipboard.writeText(copyText);
+      toast.success("Copied to clipboard");
+    } catch {
+      toast.error("Unable to copy message");
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteScope || !onDelete || !message?._id || isDeleting) return;
+    setIsDeleting(true);
+    await onDelete(message._id, pendingDeleteScope);
+    setIsDeleting(false);
+    setPendingDeleteScope(null);
+  };
+
+  const actionMenuNode = showActions ? (
+    <div
+      ref={menuContainerRef}
+      className={`relative shrink-0 self-center ${
+        isMenuOpen ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+      } transition-opacity`}
+    >
+      <button
+        type="button"
+        onClick={() => setIsMenuOpen((prev) => !prev)}
+        aria-label="Message actions"
+        aria-haspopup="menu"
+        aria-expanded={isMenuOpen}
+        data-message-actions-trigger
+        className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full text-muted hover:text-text hover:bg-surface/90 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+      >
+        <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+      </button>
+
+      {isMenuOpen && (
+        <div
+          role="menu"
+          aria-label="Message options"
+          data-message-actions-menu
+          className={`absolute top-full mt-1 z-30 min-w-[180px] rounded-xl bg-surface border border-rim shadow-2xl py-1 ${
+            isOwn ? "right-0" : "left-0"
+          }`}
+        >
+          {allowReply && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsMenuOpen(false);
+                onReply(message);
+              }}
+              className="w-full min-h-[40px] px-3 py-2 flex items-center gap-2.5 text-xs font-medium text-text hover:bg-violet/15 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet"
+            >
+              <CornerUpLeft className="w-3.5 h-3.5 text-violet-300" aria-hidden="true" />
+              <span>Reply</span>
+            </button>
+          )}
+          {allowCopy && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleCopy}
+              className="w-full min-h-[40px] px-3 py-2 flex items-center gap-2.5 text-xs font-medium text-text hover:bg-violet/15 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet"
+            >
+              <Copy className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+              <span>Copy</span>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setIsMenuOpen(false);
+              setPendingDeleteScope("me");
+            }}
+            className="w-full min-h-[40px] px-3 py-2 flex items-center gap-2.5 text-xs font-medium text-danger hover:bg-danger/10 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-danger"
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Delete for me</span>
+          </button>
+          {allowDeleteEveryone && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsMenuOpen(false);
+                setPendingDeleteScope("everyone");
+              }}
+              className="w-full min-h-[40px] px-3 py-2 flex items-center gap-2.5 text-xs font-medium text-danger hover:bg-danger/10 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-danger"
+            >
+              <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Delete for everyone</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  const deleteConfirmModal = showActions ? (
+    <ModalDialog
+      isOpen={Boolean(pendingDeleteScope)}
+      onClose={() => {
+        if (!isDeleting) setPendingDeleteScope(null);
+      }}
+      labelledBy={`delete-msg-title-${message._id}`}
+      maxWidthClass="max-w-sm"
+    >
+      <div className="bg-surface border border-rim rounded-2xl p-5 shadow-2xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <h3
+            id={`delete-msg-title-${message._id}`}
+            className="text-sm font-semibold text-text"
+          >
+            {pendingDeleteScope === "everyone"
+              ? "Delete for everyone?"
+              : "Delete for me?"}
+          </h3>
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={() => setPendingDeleteScope(null)}
+            aria-label="Close delete confirmation"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-muted hover:text-text hover:bg-void/60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+        <p className="text-xs text-muted leading-relaxed">
+          {pendingDeleteScope === "everyone"
+            ? "This removes the message and any attached media for both participants."
+            : "This hides the message only from your view. The other person can still see it."}
+        </p>
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={() => setPendingDeleteScope(null)}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-void/70 hover:bg-void border border-rim text-xs font-medium text-text cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={handleConfirmDelete}
+            data-confirm-delete-btn
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-danger hover:bg-danger/90 text-xs font-medium text-void cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
+          >
+            {isDeleting ? "Deleting..." : "Delete"}
+          </button>
+        </div>
+      </div>
+    </ModalDialog>
+  ) : null;
 
   if (callEntry) {
     return (
-      <CallMessageBubble
-        message={message}
-        isOwn={isOwn}
-        selectedUser={selectedUser}
-        animateOnMount={animateOnMount}
-      />
+      <>
+        <div className="group flex items-center justify-center gap-1.5">
+          <CallMessageBubble
+            message={message}
+            isOwn={isOwn}
+            selectedUser={selectedUser}
+            animateOnMount={animateOnMount}
+          />
+          {actionMenuNode}
+        </div>
+        {deleteConfirmModal}
+      </>
     );
   }
 
@@ -193,7 +447,11 @@ const MessageBubble = ({
       ref={bubbleRef}
       data-message-id={message?._id || undefined}
       data-group-position={groupPosition}
-      className={`flex items-end gap-2.5 ${spacingClass} ${
+      data-message-deleted={isDeleted ? "true" : undefined}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEndOrCancel}
+      onTouchCancel={handleTouchEndOrCancel}
+      className={`group flex items-end gap-2 ${spacingClass} ${
         animateOnMount ? "motion-message-enter" : ""
       } ${isOwn ? "justify-end" : "justify-start"}`.trim()}
     >
@@ -222,6 +480,8 @@ const MessageBubble = ({
         </div>
       )}
 
+      {isOwn && actionMenuNode}
+
       {/* Bubble Container */}
       <div
         className={`max-w-[80%] sm:max-w-[70%] md:max-w-[60%] flex flex-col ${
@@ -232,7 +492,9 @@ const MessageBubble = ({
           className={`${cornerClasses} ${
             isMediaOnly ? "p-1.5" : "px-4 py-2.5"
           } text-sm leading-relaxed break-words ${
-            isFailed
+            isDeleted
+              ? "bg-surface/65 text-muted border border-rim italic"
+              : isFailed
               ? "bg-danger/10 text-text border border-danger/45"
               : isOwn
               ? "bg-outgoing text-text border border-violet/45"
@@ -241,33 +503,62 @@ const MessageBubble = ({
               : "bubble-glass text-text"
           }`}
         >
-          {message.image && (
-            <div className={`${textContent ? "mb-2" : ""} overflow-hidden ${cornerClasses}`}>
-              <img
-                src={message.image}
-                alt="Attachment"
-                className={`max-h-60 w-full object-cover ${cornerClasses} cursor-pointer hover:opacity-95 transition-opacity block`}
-                onClick={() =>
-                  window.open(message.image, "_blank", "noopener,noreferrer")
-                }
-              />
-            </div>
+          {showReplyPreview && (
+            <button
+              type="button"
+              onClick={() => onJumpToMessage?.(replyTargetId)}
+              data-reply-quote
+              className="mb-2 w-full rounded-xl bg-void/45 border-l-2 border-violet px-2.5 py-1.5 text-left hover:bg-void/65 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
+            >
+              <span className="block font-mono text-[10px] font-medium text-violet-300 truncate">
+                {replySenderLabel}
+              </span>
+              <span
+                className={`block text-[11px] truncate ${
+                  replyPreview?.deleted ? "italic text-muted" : "text-muted"
+                }`}
+              >
+                {formatReplyPreviewText(replyPreview)}
+              </span>
+            </button>
           )}
-          {message.video && (
-            <div className={`${textContent ? "mb-2" : ""} overflow-hidden ${cornerClasses}`}>
-              <video
-                src={message.video}
-                controls
-                playsInline
-                preload="metadata"
-                className={`max-h-72 w-full ${cornerClasses} bg-void block`}
-              />
-            </div>
-          )}
-          {textContent && (
-            <p className={`whitespace-pre-wrap ${isMediaOnly ? "px-2.5 pb-1" : ""}`}>
-              {textContent}
+
+          {isDeleted ? (
+            <p className="inline-flex items-center gap-1.5 text-xs text-muted italic">
+              <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Message deleted</span>
             </p>
+          ) : (
+            <>
+              {message.image && (
+                <div className={`${textContent ? "mb-2" : ""} overflow-hidden ${cornerClasses}`}>
+                  <img
+                    src={message.image}
+                    alt="Attachment"
+                    className={`max-h-60 w-full object-cover ${cornerClasses} cursor-pointer hover:opacity-95 transition-opacity block`}
+                    onClick={() =>
+                      window.open(message.image, "_blank", "noopener,noreferrer")
+                    }
+                  />
+                </div>
+              )}
+              {message.video && (
+                <div className={`${textContent ? "mb-2" : ""} overflow-hidden ${cornerClasses}`}>
+                  <video
+                    src={message.video}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className={`max-h-72 w-full ${cornerClasses} bg-void block`}
+                  />
+                </div>
+              )}
+              {textContent && (
+                <p className={`whitespace-pre-wrap ${isMediaOnly ? "px-2.5 pb-1" : ""}`}>
+                  {textContent}
+                </p>
+              )}
+            </>
           )}
         </div>
 
@@ -302,6 +593,9 @@ const MessageBubble = ({
           </div>
         )}
       </div>
+
+      {!isOwn && actionMenuNode}
+      {deleteConfirmModal}
     </div>
   );
 };

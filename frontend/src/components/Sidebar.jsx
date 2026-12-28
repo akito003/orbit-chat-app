@@ -12,6 +12,7 @@ import {
 } from "../lib/homeShell.js";
 import { SidebarSkeleton } from "./SkeletonLoader.jsx";
 import {
+  Ban,
   Camera,
   Check,
   ChevronDown,
@@ -39,6 +40,14 @@ import { formatConversationTime } from "../lib/utils.js";
 function renderLastMessagePreview(lastMsg, emptyLabel, authUserId = null) {
   if (!lastMsg) {
     return <span className="text-muted/70 italic">{emptyLabel}</span>;
+  }
+  if (lastMsg.deletedAt) {
+    return (
+      <span className="inline-flex items-center gap-1 text-muted italic">
+        <Ban className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>Message deleted</span>
+      </span>
+    );
   }
   const callPreview = getCallSidebarPreview(lastMsg, { authUserId });
   if (callPreview) {

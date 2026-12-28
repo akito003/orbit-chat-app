@@ -250,12 +250,13 @@ async function runTests() {
 
       const state = useChatStore.getState();
       assert(
-        calls.length === 1 &&
+        calls.length === 2 &&
           calls[0]?.after === makeMsgId(50) &&
+          calls[1]?.limit === 30 &&
           state.messages.length === 3 &&
           state.messages[2]._id === makeMsgId(52) &&
           state.processedMessageIds.has(makeMsgId(52)),
-        "3. Socket disconnect->connect triggers after-cursor backfill and updates processedMessageIds"
+        "3. Socket disconnect->connect triggers after-cursor backfill + latest-page deletion refresh and updates processedMessageIds"
       );
       useChatStore.getState().unsubscribeFromMessages();
     }

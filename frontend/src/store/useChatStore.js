@@ -2,6 +2,7 @@ import { create } from "zustand";
 import toast from "react-hot-toast";
 import { axiosInstance } from "../lib/axios.js";
 import { isCallMessage, isUnreadEligibleMessage } from "../lib/callMessage.js";
+import { patchReplyPreviewsForDeleted } from "../lib/messageActions.js";
 import { useAuthStore } from "./useAuthStore.js";
 
 /**
@@ -311,6 +312,7 @@ function isEligibleIncomingMessage(msg, authUserId) {
   if (!msg || !authUserId) return false;
   if (!isValidObjectId(msg._id)) return false;
   if (isCallMessage(msg)) return false;
+  if (msg.deletedAt) return false;
   if (msg.receiptsTracked !== true) return false;
   if (msg.isAi || msg.senderId === TUESDAY_AI_ID || msg.receiverId === TUESDAY_AI_ID) {
     return false;
@@ -340,6 +342,7 @@ export const useChatStore = create((set, get) => ({
   nextMessageCursor: null,
   users: [],
   selectedUser: null,
+  replyingTo: null,
   isUsersLoading: false,
   isMessagesLoading: false,
   isLoadingOlderMessages: false,
@@ -697,10 +700,126 @@ export const useChatStore = create((set, get) => ({
     if (!authUserId) return;
 
     await Promise.allSettled([
-      get().backfillMessages(),
+      (async () => {
+        await get().backfillMessages();
+        await get().refreshLatestPage();
+      })(),
       get().getUsers({ silent: true, syncUnread: true }),
     ]);
   },
+
+  /**
+   * Reloads the latest page of the open conversation on reconnect so missed
+   * deletions (scope='me' or 'everyone') apply without losing older history.
+   */
+  refreshLatestPage: async () => {
+    ensureAuthSubscription();
+    const { selectedUser, isMessagesLoading } = get();
+    if (!selectedUser?._id || isTuesdayAiPeer(selectedUser) || isMessagesLoading) {
+      return [];
+    }
+
+    const targetUserId = selectedUser._id;
+    const requestSeq = latestMessagesRequestSeq;
+    const requestAuthUserId = useAuthStore.getState().authUser?._id || null;
+    const snapshotIdsBeforeFetch = new Set(
+      get().messages.map((m) => m?._id).filter(Boolean)
+    );
+
+    try {
+      const res = await axiosInstance.get(`/messages/${targetUserId}`, {
+        params: { limit: MESSAGES_PAGE_LIMIT },
+      });
+      const { messages: latestRaw } = extractPaginatedMessages(res.data);
+
+      const currentAuthUserId = useAuthStore.getState().authUser?._id || null;
+      if (
+        !currentAuthUserId ||
+        currentAuthUserId !== requestAuthUserId ||
+        requestSeq !== latestMessagesRequestSeq ||
+        get().selectedUser?._id !== targetUserId
+      ) {
+        return [];
+      }
+
+      const mergedLatest = latestRaw.map(applyPendingReceipt);
+      emitDeliveryAcks(mergedLatest);
+
+      const currentMessages = get().messages;
+      if (mergedLatest.length === 0) {
+        const olderKept =
+          currentMessages.length > MESSAGES_PAGE_LIMIT
+            ? currentMessages.slice(0, currentMessages.length - MESSAGES_PAGE_LIMIT)
+            : [];
+        set({ messages: olderKept });
+        return [];
+      }
+
+      const latestById = new Map(mergedLatest.map((m) => [m._id, m]));
+      const latestTimestamps = mergedLatest
+        .map((m) => (m?.createdAt ? new Date(m.createdAt).getTime() : NaN))
+        .filter((t) => Number.isFinite(t));
+      const hasCompleteTimestamps = latestTimestamps.length === mergedLatest.length;
+
+      if (!hasCompleteTimestamps) {
+        // Merge in-place by ID when timestamps are absent (keeps chronological order)
+        const updatedExisting = currentMessages.map((m) =>
+          m?._id && latestById.has(m._id) ? latestById.get(m._id) : m
+        );
+        const existingIds = new Set(updatedExisting.map((m) => m?._id));
+        const extraNew = mergedLatest.filter((m) => m?._id && !existingIds.has(m._id));
+        set({ messages: [...updatedExisting, ...extraNew] });
+        return mergedLatest;
+      }
+
+      const oldestLatestMs = Math.min(...latestTimestamps);
+      const newestLatestMs = Math.max(...latestTimestamps);
+
+      // Keep messages strictly older than the refreshed latest page window;
+      // drop messages inside the latest window that disappeared (deletedFor).
+      // Always preserve messages strictly newer than the server snapshot (live socket arrivals).
+      const olderOutsideWindow = currentMessages.filter((m) => {
+        if (!m?._id || latestById.has(m._id)) return false;
+        const ts = m.createdAt ? new Date(m.createdAt).getTime() : NaN;
+        return Number.isFinite(ts) && ts < oldestLatestMs;
+      });
+      const newerConcurrent = currentMessages.filter((m) => {
+        if (!m?._id || latestById.has(m._id)) return false;
+        const ts = m.createdAt ? new Date(m.createdAt).getTime() : NaN;
+        if (!Number.isFinite(ts) || ts <= newestLatestMs) return false;
+        return !snapshotIdsBeforeFetch.has(m._id) || m.receiptsTracked === true;
+      });
+
+      const combined = [...olderOutsideWindow, ...mergedLatest, ...newerConcurrent];
+      let nextProcessed = get().processedMessageIds;
+      for (const m of mergedLatest) {
+        if (m?._id) nextProcessed = addProcessedMessageId(nextProcessed, m._id);
+      }
+
+      set({
+        messages: combined,
+        processedMessageIds: nextProcessed,
+      });
+      return mergedLatest;
+    } catch {
+      return [];
+    }
+  },
+
+  setReplyingTo: (message) => {
+    if (!message?._id || message.deletedAt || message.type === "call") {
+      set({ replyingTo: null });
+      return;
+    }
+    const { selectedUser } = get();
+    if (isTuesdayAiPeer(selectedUser)) {
+      set({ replyingTo: null });
+      return;
+    }
+    set({ replyingTo: message });
+  },
+
+  clearReplyingTo: () => set({ replyingTo: null }),
 
   setSelectedUser: (selectedUser) => {
     ensureAuthSubscription();
@@ -714,6 +833,7 @@ export const useChatStore = create((set, get) => ({
           hasMoreMessages: false,
           nextMessageCursor: null,
           isLoadingOlderMessages: false,
+          replyingTo: null,
         }
       : {};
 
@@ -729,7 +849,7 @@ export const useChatStore = create((set, get) => ({
 
   sendMessage: async (messageData) => {
     ensureAuthSubscription();
-    const { selectedUser, messages, users, processedMessageIds } = get();
+    const { selectedUser, messages, users, processedMessageIds, replyingTo } = get();
     if (!selectedUser) {
       const errorMsg = "No conversation selected";
       toast.error(errorMsg);
@@ -739,10 +859,17 @@ export const useChatStore = create((set, get) => ({
     const socket = useAuthStore.getState().socket;
     const socketId = socket?.id;
 
+    const payload = {
+      ...messageData,
+      ...(!isTuesdayAiPeer(selectedUser) && replyingTo?._id && !messageData?.replyTo
+        ? { replyTo: replyingTo._id }
+        : {}),
+    };
+
     try {
       const res = await axiosInstance.post(
         `/messages/send/${selectedUser._id}`,
-        messageData,
+        payload,
         {
           headers: socketId ? { "x-socket-id": socketId } : {},
         }
@@ -784,6 +911,7 @@ export const useChatStore = create((set, get) => ({
         messages: alreadyInMessages ? messages : [...messages, savedMessage],
         users: sortedUsers,
         processedMessageIds: updatedProcessedIds,
+        replyingTo: null,
       });
 
       return savedMessage;
@@ -791,6 +919,102 @@ export const useChatStore = create((set, get) => ({
       toast.error(error.response?.data?.message || "Failed to send message");
       throw error;
     }
+  },
+
+  deleteMessage: async (messageId, scope = "me") => {
+    ensureAuthSubscription();
+    if (!messageId || (scope !== "me" && scope !== "everyone")) return null;
+    try {
+      const res = await axiosInstance.delete(`/messages/${messageId}`, {
+        params: { scope },
+      });
+      get().applyMessageDeleted(res.data);
+      return res.data;
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete message");
+      return null;
+    }
+  },
+
+  applyMessageDeleted: (payload) => {
+    if (!payload?.messageId) return;
+    const { messageId, scope, deletedAt, lastMessage, peerId } = payload;
+    const { messages, users, unreadCounts, replyingTo, selectedUser } = get();
+
+    // Remove from any unread tracking set & adjust count
+    const nextUnreadCounts = { ...unreadCounts };
+    let unreadChanged = false;
+    for (const [uid, idSet] of unreadMessageIdsByPeer.entries()) {
+      if (idSet.has(messageId)) {
+        idSet.delete(messageId);
+        if (idSet.size === 0) {
+          unreadMessageIdsByPeer.delete(uid);
+          nextUnreadCounts[uid] = 0;
+        } else {
+          nextUnreadCounts[uid] = idSet.size;
+        }
+        unreadChanged = true;
+      }
+    }
+
+    let nextMessages = messages;
+    let nextUsers = users;
+
+    if (scope === "me") {
+      const filtered = messages.filter((m) => m._id !== messageId);
+      nextMessages = patchReplyPreviewsForDeleted(filtered, messageId);
+
+      const affectedPeerId = peerId || selectedUser?._id || null;
+      nextUsers = users.map((u) => {
+        if (u.lastMessage?._id !== messageId && u._id !== affectedPeerId) return u;
+        if (u.lastMessage?._id === messageId) {
+          const fallbackLast =
+            lastMessage !== undefined
+              ? lastMessage
+              : selectedUser?._id === u._id
+              ? filtered[filtered.length - 1] || null
+              : null;
+          return { ...u, lastMessage: fallbackLast };
+        }
+        return u;
+      });
+      nextUsers = sortUsersByActivity(nextUsers);
+    } else if (scope === "everyone") {
+      const tombstoneTime = deletedAt || new Date().toISOString();
+      const tombstoned = messages.map((m) =>
+        m._id === messageId
+          ? { ...m, text: "", image: null, video: null, deletedAt: tombstoneTime }
+          : m
+      );
+      nextMessages = patchReplyPreviewsForDeleted(tombstoned, messageId);
+
+      nextUsers = users.map((u) => {
+        if (u.lastMessage?._id !== messageId) return u;
+        return {
+          ...u,
+          lastMessage: {
+            ...u.lastMessage,
+            text: "",
+            image: null,
+            video: null,
+            deletedAt: tombstoneTime,
+          },
+        };
+      });
+    }
+
+    set({
+      messages: nextMessages,
+      users: nextUsers,
+      ...(unreadChanged ? { unreadCounts: nextUnreadCounts } : {}),
+      ...(replyingTo?._id === messageId ? { replyingTo: null } : {}),
+    });
+  },
+
+  handleMessageDeleted: (payload, sourceSocket = null) => {
+    if (!payload?.messageId) return;
+    if (sourceSocket && useAuthStore.getState().socket !== sourceSocket) return;
+    get().applyMessageDeleted(payload);
   },
 
   handleIncomingMessage: (newMessage) => {
@@ -1132,6 +1356,7 @@ export const useChatStore = create((set, get) => ({
 
     // Clean up any existing handlers first to prevent duplicate registrations
     socket.off("newMessage");
+    socket.off("message:deleted");
     socket.off("typing:start");
     socket.off("typing:stop");
     socket.off("message:status_update");
@@ -1185,6 +1410,10 @@ export const useChatStore = create((set, get) => ({
       get().handleIncomingMessage(newMessage);
     });
 
+    socket.on("message:deleted", (payload) => {
+      get().handleMessageDeleted(payload, socket);
+    });
+
     socket.on("typing:start", (payload) => {
       get().handleTypingStart(payload?.senderId, socket);
     });
@@ -1203,6 +1432,7 @@ export const useChatStore = create((set, get) => ({
     const socket = useAuthStore.getState().socket;
     if (socket) {
       socket.off("newMessage");
+      socket.off("message:deleted");
       socket.off("typing:start");
       socket.off("typing:stop");
       socket.off("message:status_update");
