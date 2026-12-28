@@ -5,6 +5,10 @@ import { useAuthStore } from "../store/useAuthStore.js";
 import { useFriendStore } from "../store/useFriendStore.js";
 import { uploadMessageMedia } from "../lib/cloudinaryUpload.js";
 import { createTypingController } from "../lib/typingController.js";
+import {
+  computeComposerHeight,
+  shouldSendOnKeyDown,
+} from "../lib/messageInput.js";
 import { Check, Clock, Image, Loader2, Lock, Send, UserPlus, X } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -20,7 +24,9 @@ const MessageInput = () => {
   const [uploadedMedia, setUploadedMedia] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [isSending, setIsSending] = useState(false);
+  const [isMultiline, setIsMultiline] = useState(false);
   const fileInputRef = useRef(null);
+  const textareaRef = useRef(null);
   const { sendMessage, selectedUser } = useChatStore();
   const { sendAiMessage, isAiLoading } = useAiStore();
   const {
@@ -73,6 +79,15 @@ const MessageInput = () => {
       isAi: Boolean(isAi || !isFriend),
     });
   }, [selectedUser?._id, isAi, isFriend]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const { heightPx, isScrollable } = computeComposerHeight(el.scrollHeight);
+    el.style.height = `${heightPx}px`;
+    el.style.overflowY = isScrollable ? "auto" : "hidden";
+  }, [text]);
 
   useEffect(() => {
     return () => {
@@ -188,6 +203,11 @@ const MessageInput = () => {
 
       // Clear form only on successful delivery
       setText("");
+      setIsMultiline(false);
+      if (textareaRef.current) {
+        textareaRef.current.style.height = "";
+        textareaRef.current.style.overflowY = "hidden";
+      }
       if (mediaPreview && mediaPreview.startsWith("blob:")) {
         URL.revokeObjectURL(mediaPreview);
       }
@@ -210,7 +230,7 @@ const MessageInput = () => {
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (shouldSendOnKeyDown(e)) {
       e.preventDefault();
       handleSendMessage();
     }
@@ -297,7 +317,7 @@ const MessageInput = () => {
       {/* Floating glass pill dock */}
       <div
         className={`glass px-2 py-1.5 shadow-xl ${
-          mediaPreview ? "rounded-3xl" : "rounded-full"
+          mediaPreview || isMultiline ? "rounded-3xl" : "rounded-full"
         }`}
       >
         {/* Media preview */}
@@ -352,7 +372,7 @@ const MessageInput = () => {
         )}
 
         {/* Input row */}
-        <form onSubmit={handleSendMessage} className="flex items-center gap-1.5">
+        <form onSubmit={handleSendMessage} className="flex items-end gap-1.5">
           {!isAi && (
             <>
               <input
@@ -379,16 +399,18 @@ const MessageInput = () => {
             </>
           )}
 
-          <input
-            type="text"
+          <textarea
+            ref={textareaRef}
+            rows={1}
             maxLength={isAi ? 2000 : 4000}
             aria-label={isAi ? "Message Tuesday" : "Message"}
-            className="flex-1 min-w-0 bg-transparent text-text px-3 py-2.5 text-sm focus:outline-none placeholder:text-muted/75"
+            className="flex-1 min-w-0 max-h-[120px] resize-none overflow-y-hidden bg-transparent text-text px-3 py-2.5 text-sm leading-5 focus:outline-none placeholder:text-muted/75"
             placeholder={isAi ? "Message Tuesday..." : "Type a message..."}
             value={text}
             onChange={(e) => {
               const nextValue = e.target.value;
               setText(nextValue);
+              setIsMultiline(nextValue.includes("\n"));
               typingControllerRef.current?.onTextChange(nextValue);
             }}
             onKeyDown={handleKeyDown}
