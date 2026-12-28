@@ -108,6 +108,103 @@ export async function submitClientTrustCode({
   };
 }
 
+export const LEGACY_NOT_MIGRATED_RESET_MESSAGE =
+  "We couldn't reset a password for this email. Check the spelling. If you signed up with Google, use Continue with Google. If you have an older account, sign in once with your old password.";
+
+const LEGACY_MIGRATION_ERROR_CODES = new Set([
+  "form_identifier_not_found",
+  "strategy_for_user_invalid",
+]);
+
+export function isLegacyNotMigratedError(err) {
+  const code = err?.errors?.[0]?.code;
+  return Boolean(code && LEGACY_MIGRATION_ERROR_CODES.has(code));
+}
+
+export async function requestPasswordResetCode({ email, signIn }) {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!normalizedEmail) {
+    return { status: "validation_error", message: "Enter your email address" };
+  }
+
+  try {
+    await signIn.create({
+      strategy: "reset_password_email_code",
+      identifier: normalizedEmail,
+    });
+    return { status: "code_sent", email: normalizedEmail };
+  } catch (err) {
+    if (isLegacyNotMigratedError(err)) {
+      return {
+        status: "legacy_account",
+        message: LEGACY_NOT_MIGRATED_RESET_MESSAGE,
+      };
+    }
+    throw err;
+  }
+}
+
+export async function resendPasswordResetCode({ signIn }) {
+  await signIn.prepareFirstFactor({
+    strategy: "reset_password_email_code",
+  });
+}
+
+export async function completePasswordReset({
+  code,
+  password,
+  signIn,
+  setActive,
+  fallbackEmail = "",
+}) {
+  const trimmedCode = typeof code === "string" ? code.trim() : "";
+  if (!trimmedCode) {
+    return {
+      status: "validation_error",
+      field: "code",
+      message: "Enter the reset code from your email",
+    };
+  }
+  if (typeof password !== "string" || !password) {
+    return {
+      status: "validation_error",
+      field: "password",
+      message: "Enter a new password",
+    };
+  }
+
+  const result = await signIn.attemptFirstFactor({
+    strategy: "reset_password_email_code",
+    code: trimmedCode,
+    password,
+  });
+
+  if (result?.status === "complete") {
+    if (!result.createdSessionId) {
+      return {
+        status: "error",
+        message: "Password reset completed without an active session. Please sign in.",
+      };
+    }
+    await setActive({ session: result.createdSessionId });
+    return { status: "complete" };
+  }
+
+  if (
+    result?.status === "needs_second_factor" ||
+    result?.status === "needs_client_trust"
+  ) {
+    return handleSignInOutcome({ result, signIn, setActive, fallbackEmail });
+  }
+
+  return {
+    status: "incomplete",
+    message: result?.status
+      ? `Password reset status: ${result.status}`
+      : "Unable to complete password reset. Please try again.",
+  };
+}
+
 export async function resendClientTrustCode({
   signIn,
   emailAddressId,
